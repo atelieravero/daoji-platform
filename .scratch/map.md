@@ -2,12 +2,14 @@
 
 ## Active Sprint (Dhamma Library & Media Hub)
 *   [ ] **`18-dhamma-library-podcast-and-resources-hub.md` (Ready for Implementation)**:
-    *   [ ] Public Dhamma Library (`/[locale]/resources`), 3D filtering (Format × 6 Pillar Tags × Flat Curated Collections), and direct new-tab PDF opening for ebooks (`media_meta.readmoo_url` ready).
-    *   [ ] Persistent zero-login audio-only Podcast Mini-Player (`localStorage` queue management, `MediaSession` API) and bi-directional Edited Article ⟷ Source Recording dock (`article_resources`) + `article_series` Previous/Next navigation.
-    *   [ ] Ongoing Admin Resources & Collections Manager (`/admin/resources`, `/admin/collections`) with playable audio/YouTube previews, `article_resources` pairing UI, Batch Audio Dropzone, in-editor WeChat URL Importer, and Media Pool drag-and-drop navigation bug fix.
+    *   [ ] Public Dhamma Library (`/[locale]/resources`), 3D filtering (Format × 6 Pillar Tags × Flat Curated Collections), and unified Ebook cards supporting `media_meta.formats` (`pdf` new-tab, `epub`, `readmoo_url`) with PDF-only fallback.
+    *   [ ] Persistent zero-login audio-only Podcast Mini-Player (`localStorage` queue management, per-track `playbackPositions` resume, `MediaSession` API) with queue-preserving seek/insert logic and auto-pause when inline YouTube plays.
+    *   [ ] Bi-directional Edited Article ⟷ Source Recording dock (`article_resources.start_seconds` for split talks) + inline `{{play|MM:SS}}` Markdown triggers (`<MarkdownRenderer/>` & `resolveBilingualExcerpt` stripping) + `article_series` Previous/Next navigation.
+    *   [ ] Ongoing Admin Resources & Collections Manager (`/admin/resources`, `/admin/collections`) with playable audio/YouTube previews, `article_resources` pairing + `start_seconds` UI, Batch Audio Dropzone, in-editor WeChat URL Importer, and Media Pool drag-and-drop navigation bug fix.
 
 ## Upcoming Sprints
 *   [ ] **`26-public-portal-hubs-and-navigation.md`** *(Split from Ticket 17 Phase 2)* - Public Events Calendar Hub (`/[locale]/events`), News Feed (`/[locale]/news` strictly `type = 'news'`), Homepage (`/[locale]`), and unified `#8E442A` global header/footer navigation.
+*   [ ] **`27-online-ebook-reader-and-epub-pipeline.md`** - `dhammatalks.org`-style multi-format online ebook reader (`book_chapters` schema, `/[locale]/books/[id_or_slug]` Book Landing Page with nested TOC + `/[locale]/books/[id_or_slug]/[chapter_slug]` Chapter Reader, PDF-only graceful fallback) and Markdown-first `import-book-chapters.mjs` + `pandoc` EPUB 3 build CLI.
 *   [ ] **Dedicated Taxonomy & Tags Sprint** - Integrate polymorphic tag selectors (`taggables`) into Event, Content, and Resource editors, and build the public tag aggregator (`/tags/[id_or_slug]`).
 
 ## Backlog
