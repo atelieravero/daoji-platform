@@ -136,6 +136,27 @@
     "relatedEventsTitle": "相關活動與禪修",
     "viewEventDetails": "查看活動詳情"
   },
+  "TeachingDetail": {
+    "backToResources": "返回法寶文庫",
+    "publishedOn": "發佈於 {date}",
+    "originalRecording": "原錄音/原錄影",
+    "readEditedArticle": "閱讀文字整理稿",
+    "seriesPrev": "系列上一篇",
+    "seriesNext": "系列下一篇"
+  },
+  "Library": {
+    "tabAll": "全部",
+    "tabAudio": "錄音",
+    "tabVideo": "錄影",
+    "tabArticles": "文章",
+    "tabEbooks": "書籍",
+    "audioPlaylist": "錄音播放清單",
+    "videoPlaylist": "錄影播放清單",
+    "articleSeries": "系列專題",
+    "playAll": "播放全部",
+    "addToQueue": "加入待播",
+    "addPlaylistToQueue": "整份加入待播"
+  },
   "Languages": {
     "cantonese": "粵語",
     "mandarin": "華語普通話",

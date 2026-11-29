@@ -39,6 +39,45 @@ export type Database = {
   }
   public: {
     Tables: {
+      article_resources: {
+        Row: {
+          article_id: string
+          created_at: string
+          relation_type: string
+          resource_id: string
+          sort_order: number
+        }
+        Insert: {
+          article_id: string
+          created_at?: string
+          relation_type?: string
+          resource_id: string
+          sort_order?: number
+        }
+        Update: {
+          article_id?: string
+          created_at?: string
+          relation_type?: string
+          resource_id?: string
+          sort_order?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "article_resources_article_id_fkey"
+            columns: ["article_id"]
+            isOneToOne: false
+            referencedRelation: "content_pages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "article_resources_resource_id_fkey"
+            columns: ["resource_id"]
+            isOneToOne: false
+            referencedRelation: "resources"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       assets: {
         Row: {
           alt_text_en: string | null
@@ -129,6 +168,124 @@ export type Database = {
         }
         Relationships: []
       }
+      collection_items: {
+        Row: {
+          article_id: string | null
+          collection_id: string
+          created_at: string
+          id: string
+          resource_id: string | null
+          sort_order: number
+        }
+        Insert: {
+          article_id?: string | null
+          collection_id: string
+          created_at?: string
+          id?: string
+          resource_id?: string | null
+          sort_order?: number
+        }
+        Update: {
+          article_id?: string | null
+          collection_id?: string
+          created_at?: string
+          id?: string
+          resource_id?: string | null
+          sort_order?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "collection_items_article_id_fkey"
+            columns: ["article_id"]
+            isOneToOne: false
+            referencedRelation: "content_pages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "collection_items_collection_id_fkey"
+            columns: ["collection_id"]
+            isOneToOne: false
+            referencedRelation: "collections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "collection_items_resource_id_fkey"
+            columns: ["resource_id"]
+            isOneToOne: false
+            referencedRelation: "resources"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      collections: {
+        Row: {
+          collection_type: string
+          cover_asset_id: string | null
+          created_at: string
+          description_en: string | null
+          description_zh: string | null
+          event_id: string | null
+          external_source_key: string | null
+          id: string
+          is_featured: boolean
+          short_id: string
+          slug: string | null
+          status: string
+          title_en: string | null
+          title_zh: string
+          updated_at: string
+        }
+        Insert: {
+          collection_type: string
+          cover_asset_id?: string | null
+          created_at?: string
+          description_en?: string | null
+          description_zh?: string | null
+          event_id?: string | null
+          external_source_key?: string | null
+          id?: string
+          is_featured?: boolean
+          short_id?: string
+          slug?: string | null
+          status?: string
+          title_en?: string | null
+          title_zh: string
+          updated_at?: string
+        }
+        Update: {
+          collection_type?: string
+          cover_asset_id?: string | null
+          created_at?: string
+          description_en?: string | null
+          description_zh?: string | null
+          event_id?: string | null
+          external_source_key?: string | null
+          id?: string
+          is_featured?: boolean
+          short_id?: string
+          slug?: string | null
+          status?: string
+          title_en?: string | null
+          title_zh?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "collections_cover_asset_id_fkey"
+            columns: ["cover_asset_id"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "collections_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       content_pages: {
         Row: {
           body_en: string | null
@@ -136,6 +293,7 @@ export type Database = {
           cover_asset_id: string | null
           cover_original_asset_id: string | null
           created_at: string
+          external_source_key: string | null
           id: string
           is_pinned_in_feed: boolean
           is_standalone: boolean
@@ -156,6 +314,7 @@ export type Database = {
           cover_asset_id?: string | null
           cover_original_asset_id?: string | null
           created_at?: string
+          external_source_key?: string | null
           id?: string
           is_pinned_in_feed?: boolean
           is_standalone?: boolean
@@ -176,6 +335,7 @@ export type Database = {
           cover_asset_id?: string | null
           cover_original_asset_id?: string | null
           created_at?: string
+          external_source_key?: string | null
           id?: string
           is_pinned_in_feed?: boolean
           is_standalone?: boolean
@@ -487,9 +647,13 @@ export type Database = {
           created_at: string
           description_en: string | null
           description_zh: string | null
+          duration_seconds: number | null
+          external_source_key: string | null
           external_url: string | null
           id: string
           is_featured: boolean
+          media_meta: Json
+          recorded_at: string | null
           short_id: string
           slug: string | null
           source_type: string
@@ -507,9 +671,13 @@ export type Database = {
           created_at?: string
           description_en?: string | null
           description_zh?: string | null
+          duration_seconds?: number | null
+          external_source_key?: string | null
           external_url?: string | null
           id?: string
           is_featured?: boolean
+          media_meta?: Json
+          recorded_at?: string | null
           short_id?: string
           slug?: string | null
           source_type: string
@@ -527,9 +695,13 @@ export type Database = {
           created_at?: string
           description_en?: string | null
           description_zh?: string | null
+          duration_seconds?: number | null
+          external_source_key?: string | null
           external_url?: string | null
           id?: string
           is_featured?: boolean
+          media_meta?: Json
+          recorded_at?: string | null
           short_id?: string
           slug?: string | null
           source_type?: string

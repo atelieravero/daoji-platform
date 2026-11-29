@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Plus,
-  FileText,
+  Newspaper,
+  BookOpen,
   Layout,
   Eye,
   Trash2,
@@ -24,6 +25,7 @@ import {
   ContentStatus,
   ContentPermissions,
 } from './actions';
+import { getContentCanonicalPath, getContentPathPrefix } from '@/lib/slug';
 import AdminPageHeader from '@/components/admin/shared/AdminPageHeader';
 import AdminTableToolbar from '@/components/admin/shared/AdminTableToolbar';
 import AdminTableCard from '@/components/admin/shared/AdminTableCard';
@@ -36,6 +38,30 @@ interface ContentClientProps {
   initialItems: ContentPageRecord[];
   initialTotal: number;
 }
+
+const TYPE_META = {
+  news: {
+    label: 'News',
+    shareTitle: 'Share News Article',
+    icon: Newspaper,
+    iconBoxClass: 'bg-sky-50 text-sky-600 border-sky-100',
+    badgeClass: 'bg-sky-50 border-sky-200 text-sky-700',
+  },
+  teaching: {
+    label: 'Teaching',
+    shareTitle: 'Share Teaching Article',
+    icon: BookOpen,
+    iconBoxClass: 'bg-emerald-50 text-emerald-600 border-emerald-100',
+    badgeClass: 'bg-emerald-50 border-emerald-200 text-emerald-700',
+  },
+  page: {
+    label: 'Static Page',
+    shareTitle: 'Share Static Page',
+    icon: Layout,
+    iconBoxClass: 'bg-amber-50 text-amber-600 border-amber-100',
+    badgeClass: 'bg-amber-50 border-amber-200 text-amber-800',
+  },
+} as const;
 
 export default function ContentClient({
   permissions,
@@ -104,7 +130,8 @@ export default function ContentClient({
   const handleDuplicate = async (item: ContentPageRecord) => {
     if (!permissions.canCreate) return;
     try {
-      const linkedEventIds = (item.event_articles || []).map((ea) => ea.event_id);
+      const linkedEventIds =
+        item.type === 'news' ? (item.event_articles || []).map((ea) => ea.event_id) : [];
       const res = await saveContentPageAction(
         {
           type: item.type,
@@ -148,28 +175,23 @@ export default function ContentClient({
     }
   };
 
-  const getPublicPath = (item: ContentPageRecord) => {
-    const identifier = item.slug || item.short_id;
-    return item.type === 'page' ? `/zh/${identifier}` : `/zh/post/${identifier}`;
-  };
-
   return (
     <div className="flex-1 overflow-y-auto bg-gray-50 p-8 h-full font-sans relative">
       <ShareQrModal
         isOpen={Boolean(shareItem)}
         onClose={() => setShareItem(null)}
-        title={shareItem?.type === 'page' ? 'Share Static Page' : 'Share Post'}
+        title={shareItem ? TYPE_META[shareItem.type]?.shareTitle || 'Share Content' : 'Share Content'}
         url={
           shareItem
-            ? `${typeof window !== 'undefined' ? window.location.origin : ''}${getPublicPath(shareItem)}`
+            ? `${typeof window !== 'undefined' ? window.location.origin : ''}${getContentCanonicalPath('zh', shareItem)}`
             : ''
         }
         filename={shareItem?.slug || shareItem?.short_id || 'content'}
       />
 
       <AdminPageHeader
-        title="Pages & Posts"
-        description="Create and manage editorial posts, event announcements, and static reference pages."
+        title="Content & Articles"
+        description="Manage news announcements, edited Dhamma teachings, and static reference pages."
         actionButton={
           permissions.canCreate
             ? { label: 'Create Content', href: '/admin/content/new', icon: Plus }
@@ -184,11 +206,12 @@ export default function ContentClient({
       />
 
       {/* CONTENT TYPE SEGMENTED FILTER */}
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <div className="inline-flex bg-gray-200/80 p-1 rounded-xl">
           {[
             { value: 'all', label: 'All Content' },
-            { value: 'post', label: 'Posts (/post/...)' },
+            { value: 'news', label: 'News (/news/...)' },
+            { value: 'teaching', label: 'Teaching (/teaching/...)' },
             { value: 'page', label: 'Static Pages (/...)' },
           ].map((tab) => (
             <button
@@ -227,10 +250,10 @@ export default function ContentClient({
 
       <AdminTableCard
         isLoading={isLoading}
-        loadingText="Loading pages and posts..."
+        loadingText="Loading content records..."
         isEmpty={items.length === 0}
-        emptyTitle="No pages or posts found"
-        emptyDescription="Create a new post or static page, or adjust your filters."
+        emptyTitle="No content found"
+        emptyDescription="Create a new news post, teaching article, or static page, or adjust your filters."
       >
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="bg-gray-50/50">
@@ -245,7 +268,7 @@ export default function ContentClient({
                 scope="col"
                 className="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider"
               >
-                Type & Attached Events
+                Type & Relations
               </th>
               <th
                 scope="col"
@@ -270,11 +293,14 @@ export default function ContentClient({
 
           <tbody className="bg-white divide-y divide-gray-200">
             {items.map((item) => {
-              const isPage = item.type === 'page';
-              const attachedEvents = (item.event_articles || [])
-                .map((ea) => ea.events)
-                .filter(Boolean);
-              const publicHref = getPublicPath(item);
+              const meta = TYPE_META[item.type] || TYPE_META.news;
+              const TypeIcon = meta.icon;
+              const isNews = item.type === 'news';
+              const attachedEvents = isNews
+                ? (item.event_articles || []).map((ea) => ea.events).filter(Boolean)
+                : [];
+              const publicHref = getContentCanonicalPath('zh', item);
+              const displayPath = `${getContentPathPrefix(item.type)}${item.slug || item.short_id}`;
 
               return (
                 <tr key={item.id} className="hover:bg-gray-50/80 transition-colors">
@@ -282,17 +308,9 @@ export default function ContentClient({
                   <td className="px-6 py-4">
                     <div className="flex items-start">
                       <div
-                        className={`shrink-0 h-10 w-10 rounded-xl flex items-center justify-center border mt-0.5 ${
-                          isPage
-                            ? 'bg-amber-50 text-amber-600 border-amber-100'
-                            : 'bg-indigo-50 text-indigo-600 border-indigo-100'
-                        }`}
+                        className={`shrink-0 h-10 w-10 rounded-xl flex items-center justify-center border mt-0.5 ${meta.iconBoxClass}`}
                       >
-                        {isPage ? (
-                          <Layout className="h-5 w-5" />
-                        ) : (
-                          <FileText className="h-5 w-5" />
-                        )}
+                        <TypeIcon className="h-5 w-5" />
                       </div>
                       <div className="ml-4 space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -302,7 +320,7 @@ export default function ContentClient({
                           >
                             {item.title_zh}
                           </Link>
-                          {item.is_pinned_in_feed && !isPage && (
+                          {item.is_pinned_in_feed && isNews && (
                             <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
                               <Pin className="w-2.5 h-2.5" /> Pinned
                             </span>
@@ -320,30 +338,22 @@ export default function ContentClient({
 
                         <div className="flex items-center gap-2 font-mono text-[11px] text-gray-400">
                           <span>id: {item.short_id}</span>
-                          <span className="text-indigo-600 font-medium">
-                            {isPage
-                              ? `/${item.slug || item.short_id}`
-                              : `/post/${item.slug || item.short_id}`}
-                          </span>
+                          <span className="text-indigo-600 font-medium">{displayPath}</span>
                         </div>
                       </div>
                     </div>
                   </td>
 
-                  {/* 2. TYPE & ATTACHED EVENTS */}
+                  {/* 2. TYPE & RELATIONS */}
                   <td className="px-6 py-4">
                     <div className="space-y-1.5">
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
-                          isPage
-                            ? 'bg-amber-50 border-amber-200 text-amber-800'
-                            : 'bg-sky-50 border-sky-200 text-sky-700'
-                        }`}
+                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${meta.badgeClass}`}
                       >
-                        {isPage ? 'Static Page' : 'Post'}
+                        {meta.label}
                       </span>
 
-                      {!isPage && attachedEvents.length > 0 && (
+                      {isNews && attachedEvents.length > 0 && (
                         <div className="flex flex-wrap gap-1 pt-0.5">
                           {attachedEvents.map((evt) => (
                             <span

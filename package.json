@@ -21,6 +21,7 @@
     "react-dom": "19.2.4",
     "react-markdown": "^10.1.0",
     "rehype-raw": "^7.0.0",
+    "remark-cjk-friendly": "^2.3.4",
     "remark-gfm": "^4.0.1",
     "tailwind-merge": "^3.6.0"
   },
@@ -29,9 +30,12 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "cheerio": "^1.2.0",
     "eslint": "^9",
     "eslint-config-next": "16.2.12",
+    "opencc-js": "^1.4.2",
     "tailwindcss": "^4",
+    "turndown": "^7.2.5",
     "typescript": "^5"
   }
 }

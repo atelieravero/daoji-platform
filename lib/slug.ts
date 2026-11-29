@@ -14,6 +14,8 @@ export const RESERVED_SLUGS = new Set([
   'post',
   'posts',
   'news',
+  'teaching',
+  'teachings',
   'article',
   'articles',
   'content',
@@ -55,4 +57,18 @@ export function sanitizeSlug(raw: string): string {
     .replace(/\s+/g, '-')
     .replace(/[^a-z0-9\-_.~+%]/g, '')
     .replace(/-+/g, '-');
+}
+
+export function getContentPathPrefix(type?: string | null): string {
+  if (type === 'page') return '/';
+  if (type === 'teaching') return '/teaching/';
+  return '/news/';
+}
+
+export function getContentCanonicalPath(
+  locale: string,
+  item: { type?: string | null; slug?: string | null; short_id: string }
+): string {
+  const identifier = item.slug || item.short_id;
+  return `/${locale}${getContentPathPrefix(item.type)}${identifier}`;
 }

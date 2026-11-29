@@ -53,8 +53,9 @@ These eleven architectural conventions define how this platform solves specific 
    * Slugs are optional, mutable, sanitized to RFC 3986 safe characters (`a-z0-9\-_.~+%`), and validated on both client and server against `RESERVED_SLUGS` (`admin`, `api`, `events`, `event`, `post`, `news`, `teaching`, `resources`, `form`, `apply`, `tags`, etc.) so top-level static pages (`/[locale]/[id_or_slug]`) never collide with system routes.
    * Route resolvers query `WHERE short_id = $1 OR slug = $1` using double-quoted PostgREST filter values (`short_id.eq."${decoded}",slug.eq."${decoded}"`). Because `short_id` and `slug` are globally unique across `content_pages`, accessing a record on a non-matching route (or via legacy `/[locale]/post/[id_or_slug]`) issues a 301 permanent redirect to its canonical path (`/[id_or_slug]`, `/news/[id_or_slug]`, or `/teaching/[id_or_slug]`).
 
-10. **Relative Markdown Heading Hierarchy & Hyperlink Visual Separation (`<MarkdownRenderer/>`):**
-    * `<MarkdownRenderer/>` shifts Markdown `#`–`######` headings relative to a contextual `baseHeadingLevel` prop ($\text{effectiveLevel} = \min(6, \text{baseHeadingLevel} + \text{mdLevel} - 1)$): `baseHeadingLevel={2}` on Event/News/Teaching/Page bodies, `3` on Form subtitles and success messages, `4` on Form `info` blocks and status instruction cards, and `5` on Form question hints.
+10. **Relative Markdown Heading Hierarchy, CJK Bold Flanking & Hyperlink Visual Separation (`<MarkdownRenderer/>`):**
+    * `<MarkdownRenderer/>` runs `remarkGfm` alongside **`remark-cjk-friendly/parseOnly`** so CommonMark CJK punctuation flanking never breaks inline `**bold**` adjacent to Chinese punctuation or characters (e.g., `而已。**我們` or `**「重點」**中文`) without inserting artificial spaces into stored Markdown.
+    * Headings shift relative to a contextual `baseHeadingLevel` prop ($\text{effectiveLevel} = \min(6, \text{baseHeadingLevel} + \text{mdLevel} - 1)$): `baseHeadingLevel={2}` on Event/News/Teaching/Page bodies, `3` on Form subtitles and success messages, `4` on Form `info` blocks and status instruction cards, and `5` on Form question hints.
     * **Heading vs. Link Distinction:** Top-level Markdown section headings (`h2`) feature a `3px` left accent bar in `--color-primary` (`#8E442A`) with charcoal ink (`#26241F`), `h3` uses deep sienna-umber (`#5C2A18`), and inline hyperlinks use complementary **Peacock Teal (`#0D6E6E`)** with a thick `2.5px` dotted jade underline (`#22A699`) that turns solid with a soft mint highlight (`#E0F5F2`) on hover.
 
 11. **Silent Denial RBAC & Immutable Forms:**
@@ -70,8 +71,9 @@ These eleven architectural conventions define how this platform solves specific 
 * **Database & Auth:** Supabase (PostgreSQL with idempotent RLS policies, explicit `anon`/`authenticated` table grants, `pgcrypto`, and CDC audit triggers).
 * **Storage:** Dual Cloudflare R2 bucket architecture via `@aws-sdk/client-s3`:
   * *Private Bucket:* Encrypted applicant file uploads partitioned into `submissions/test/` vs `submissions/real/`.
-  * *Public CDN Bucket:* Custom domain `https://cdn.ajahnyiu.org` for media pool assets, cropped banners, PDF ebooks, mirrored WeChat images, and `96kbps mono` streaming MP3s.
+  * *Public CDN Bucket:* Custom domain `https://cdn.ajahnyiu.org` for media pool assets, cropped banners, PDF ebooks, mirrored YouTube thumbnails, optional article covers, and `96kbps mono` streaming MP3s.
 * **Upload Pipeline:** Direct browser-to-R2 presigned S3 PUT uploads bypassing serverless payload limits for files up to 100MB+.
+* **Bulk Ingestion CLI (`scripts/ingest/`):** Idempotent local Node.js CLI pipelines (`import-ebooks.mjs`, `import-wechat.mjs`, `import-youtube.mjs`, `import-audio.mjs`, `match-article-resources.mjs`, documented in `scripts/ingest/README.md`) using `opencc-js` (`_s2hk.mjs` single-pass longest-match `s2hk-glossary.json` + HK corner brackets `「」`/`『』`), `cheerio` + `turndown`, `yt-dlp`, and `ffmpeg`/`ffprobe` (`96kbps` mono `44.1kHz` MP3), with local staging caches and human-verified JSON manifests (gitignored).
 * **Internationalization:** `next-intl` (Default `/zh`, English `/en`). All public strings centralized in `messages/` under `"EventDetail"`, `"PostDetail"`, and `"ApplyForm"`.
 * **Infrastructure:** Vercel Hosting with Cloudflare Reverse Proxy for Mainland China network mitigation.
 
@@ -92,7 +94,7 @@ These eleven architectural conventions define how this platform solves specific 
 
 ### Canonical Public Display Terminology (`messages/zh.json` & `messages/en.json`)
 * **Applicant Reference:** `Application Code` / `報名代碼`
-* **Dhamma Library Format Tabs (`/[locale]/resources`):** `All / 全部`, `Audio / 錄音`, `Video / 錄影`, `Articles / 文字`, `Ebooks / 書籍`
+* **Dhamma Library Format Tabs (`/[locale]/resources`):** `All / 全部`, `Audio / 錄音`, `Video / 錄影`, `Articles / 文章`, `Ebooks / 書籍`
 * **Curated Collections:** `Audio Playlist / 錄音播放清單`, `Video Playlist / 錄影播放清單`, `Article Series / 系列專題`
 * **Article ⟷ Media Pairing:** `Original Recording / 原錄音/原錄影`, `Read Edited Article / 閱讀文字整理稿`
 * **Six Core Pillar Tags:** `Guided Meditation / 禪修引導`, `Dhamma Discourse / 佛法開示`, `Dhamma Q&A / 佛法答疑`, `Active Practice / 動中修行`, `Dialogue & Interview / 對談與訪談`, `Ebooks / 出版書籍`
@@ -158,7 +160,7 @@ These eleven architectural conventions define how this platform solves specific 
 * **`article_resources`:** N:M junction table (`article_id`, `resource_id`, `relation_type` IN `'source_audio' | 'source_video' | 'related'`, `sort_order`) pairing edited teaching articles (`type = 'teaching'`) bi-directionally with source R2 audio files and YouTube videos.
 
 ### 4. `resources`, `collections` & `collection_items` (Dhamma Library & Curated Series)
-* **`resources`:** `id` (UUID PK), `short_id` (Base62 unique), `slug`, `source_type` (`'asset' | 'youtube' | 'article' | 'external_link'`), `target_asset_id` (FK $\rightarrow$ `assets.id`), `target_page_id` (legacy FK $\rightarrow$ `content_pages.id`), `external_url`, `title_zh`, `title_en`, `description_zh`, `description_en`, `author_speaker_zh`, `author_speaker_en`, `cover_asset_id`, `duration_seconds` (`INT`), `recorded_at` (`TIMESTAMPTZ`), `external_source_key` (nullable unique for idempotent CLI imports), `media_meta` (`JSONB`: `readmoo_url`, `youtube_id`, `wechat_url`, `session_segment`), `is_featured`, `status` (`'draft' | 'published' | 'unlisted' | 'archived'`).
+* **`resources`:** `id` (UUID PK), `short_id` (Base62 unique), `slug`, `source_type` (`'asset' | 'youtube' | 'article' | 'external_link'`), `target_asset_id` (FK $\rightarrow$ `assets.id`), `target_page_id` (legacy FK $\rightarrow$ `content_pages.id`), `external_url`, `title_zh`, `title_en`, `description_zh`, `description_en`, `author_speaker_zh`, `author_speaker_en`, `cover_asset_id`, `duration_seconds` (`INT`), `recorded_at` (`TIMESTAMPTZ`), `external_source_key` (nullable unique for idempotent CLI imports), `media_meta` (`JSONB`: `readmoo_url`, `youtube_id`, `playlist_id`, `channel_name`, `upload_date`, `language`, `thumbnail_url`, `format`, `bitrate_kbps`, `channels`, `sample_rate`, `file_size_bytes`, `original_filename`), `is_featured`, `status` (`'draft' | 'published' | 'unlisted' | 'archived'`).
 * **`collections`:** Ordered flat series container (`id`, `short_id`, `slug`, `collection_type` IN `'audio_playlist' | 'video_playlist' | 'article_series'`, `title_zh`, `title_en`, `description_zh`, `description_en`, `cover_asset_id`, `event_id`, `external_source_key`, `is_featured`, `status`).
 * **`collection_items`:** Ordered membership rows (`id`, `collection_id`, `resource_id`, `article_id`, `sort_order`) with check constraint enforcing exactly one target (`resource_id` OR `article_id`) and unique partial indexes preventing duplicates per collection.
 

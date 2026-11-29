@@ -136,6 +136,27 @@
     "relatedEventsTitle": "Related Events",
     "viewEventDetails": "View Event Details"
   },
+  "TeachingDetail": {
+    "backToResources": "Back to Dhamma Library",
+    "publishedOn": "Published on {date}",
+    "originalRecording": "Original Recording",
+    "readEditedArticle": "Read Edited Article",
+    "seriesPrev": "Previous in Series",
+    "seriesNext": "Next in Series"
+  },
+  "Library": {
+    "tabAll": "All",
+    "tabAudio": "Audio",
+    "tabVideo": "Video",
+    "tabArticles": "Articles",
+    "tabEbooks": "Ebooks",
+    "audioPlaylist": "Audio Playlist",
+    "videoPlaylist": "Video Playlist",
+    "articleSeries": "Article Series",
+    "playAll": "Play All",
+    "addToQueue": "Add to Queue",
+    "addPlaylistToQueue": "Add Playlist to Queue"
+  },
   "Languages": {
     "cantonese": "Cantonese",
     "mandarin": "Mandarin",

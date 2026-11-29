@@ -6,7 +6,7 @@ import { hasPermission, Role } from '@/lib/permissions';
 import { revalidatePath } from 'next/cache';
 import { isReservedSlug, sanitizeSlug } from '@/lib/slug';
 
-export type ContentType = 'post' | 'page';
+export type ContentType = 'page' | 'news' | 'teaching';
 export type ContentStatus = 'draft' | 'published' | 'unlisted' | 'archived';
 
 export interface AttachedEventSummary {
@@ -34,6 +34,7 @@ export interface ContentPageRecord {
   cover_original_asset_id: string | null;
   is_pinned_in_feed: boolean;
   is_standalone: boolean;
+  external_source_key?: string | null;
   status: ContentStatus;
   published_at: string | null;
   created_at: string;
@@ -174,18 +175,17 @@ function revalidateContentRoutes(
 ) {
   revalidatePath('/admin/content');
   revalidatePath('/[locale]/news', 'page');
+  revalidatePath('/[locale]/resources', 'page');
   revalidatePath('/[locale]/events', 'page');
-  if (record?.short_id) {
-    revalidatePath(`/zh/post/${record.short_id}`);
-    revalidatePath(`/en/post/${record.short_id}`);
-    revalidatePath(`/zh/${record.short_id}`);
-    revalidatePath(`/en/${record.short_id}`);
-  }
-  if (record?.slug) {
-    revalidatePath(`/zh/post/${record.slug}`);
-    revalidatePath(`/en/post/${record.slug}`);
-    revalidatePath(`/zh/${record.slug}`);
-    revalidatePath(`/en/${record.slug}`);
+
+  const keys = [record?.short_id, record?.slug].filter(Boolean) as string[];
+  for (const key of keys) {
+    for (const loc of ['zh', 'en']) {
+      revalidatePath(`/${loc}/news/${key}`);
+      revalidatePath(`/${loc}/teaching/${key}`);
+      revalidatePath(`/${loc}/post/${key}`);
+      revalidatePath(`/${loc}/${key}`);
+    }
   }
 }
 
@@ -213,7 +213,8 @@ export async function saveContentPageAction(
     };
   }
 
-  const contentType: ContentType = pageData.type === 'page' ? 'page' : 'post';
+  const contentType: ContentType =
+    pageData.type === 'page' || pageData.type === 'teaching' ? pageData.type : 'news';
   let desiredStatus: ContentStatus = pageData.status || 'draft';
 
   // Enforce publish permission if changing status away from draft
@@ -250,7 +251,7 @@ export async function saveContentPageAction(
       body_en: pageData.body_en || null,
       cover_asset_id: pageData.cover_asset_id || null,
       cover_original_asset_id: pageData.cover_original_asset_id || pageData.cover_asset_id || null,
-      is_pinned_in_feed: contentType === 'post' ? Boolean(pageData.is_pinned_in_feed) : false,
+      is_pinned_in_feed: contentType === 'news' ? Boolean(pageData.is_pinned_in_feed) : false,
       is_standalone: Boolean(pageData.is_standalone),
       status: desiredStatus,
       published_at: publishedAt,
@@ -278,7 +279,7 @@ export async function saveContentPageAction(
       if (res.error.code === '23505' && res.error.message.includes('slug')) {
         return {
           success: false,
-          error: 'This URL slug is already in use by another page or post.',
+          error: 'This URL slug is already in use by another content record.',
         };
       }
       throw res.error;
@@ -286,9 +287,8 @@ export async function saveContentPageAction(
 
     const savedId = res.data.id as string;
 
-    // Only sync event_articles when linkedEventIds is explicitly provided
-    // (or clear them if switching type to 'page')
-    if (contentType === 'page') {
+    // Sync event_articles only for 'news'; clear if switched to 'page' or 'teaching'
+    if (contentType !== 'news') {
       await supabase.from('event_articles').delete().eq('article_id', savedId);
     } else if (Array.isArray(linkedEventIds)) {
       await supabase.from('event_articles').delete().eq('article_id', savedId);
@@ -362,7 +362,7 @@ export async function deleteContentPageAction(
 ): Promise<{ success: boolean; error?: string }> {
   const { user, roles, supabase } = await getAuthenticatedUserAndRoles();
   if (!user || !hasPermission(roles, 'articles:delete')) {
-    return { success: false, error: 'Permission denied: You cannot delete pages or posts.' };
+    return { success: false, error: 'Permission denied: You cannot delete content records.' };
   }
 
   try {

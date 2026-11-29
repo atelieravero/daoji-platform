@@ -14,6 +14,7 @@ import { formatEventDateRange, describeRecurrenceRule } from '@/lib/date';
 import EventActionPortal from '@/components/public/EventActionPortal';
 import MarkdownRenderer from '@/components/shared/MarkdownRenderer';
 import StandaloneNotifier from '@/components/public/StandaloneNotifier';
+import { getContentCanonicalPath } from '@/lib/slug';
 
 interface EventPageProps {
   params: Promise<{ locale: string; id_or_slug: string }>;
@@ -270,10 +271,7 @@ export default async function PublicEventDetailPage({ params }: EventPageProps) 
             </h3>
             <div className="divide-y divide-surface-dark/70">
               {event.articles.map((art) => {
-                const artIdentifier = art.slug || art.short_id;
-                const artHref = art.type === 'page'
-                  ? `/${locale}/${artIdentifier}`
-                  : `/${locale}/post/${artIdentifier}`;
+                const artHref = getContentCanonicalPath(locale, art);
                 return (
                   <Link
                     key={art.id}

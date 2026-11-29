@@ -13,8 +13,10 @@ import {
   ArrowDown,
   Lock,
   AlertTriangle,
-  FileText,
+  Newspaper,
+  BookOpen,
   Layout,
+  Headphones,
 } from 'lucide-react';
 import MediaPicker from '@/components/admin/MediaPicker';
 import { FormInput, FormToggle } from '@/components/ui/FormControls';
@@ -29,7 +31,7 @@ import {
   ContentPermissions,
   AttachedEventSummary,
 } from '../actions';
-import { isReservedSlug } from '@/components/admin/editor/UrlSlugInspector';
+import { getContentCanonicalPath, getContentPathPrefix, isReservedSlug } from '@/lib/slug';
 
 import EditorLayout from '@/components/admin/editor/EditorLayout';
 import EditorHeader from '@/components/admin/editor/EditorHeader';
@@ -44,6 +46,44 @@ export interface ContentPageEditorProps {
   isNew?: boolean;
   permissions?: ContentPermissions;
 }
+
+const TYPE_OPTIONS: {
+  value: ContentType;
+  label: string;
+  routeHint: string;
+  placeholder: string;
+  untitled: string;
+  settingsHeading: string;
+  icon: typeof Newspaper;
+}[] = [
+  {
+    value: 'news',
+    label: 'News',
+    routeHint: '/news/...',
+    placeholder: 'autumn-retreat-notice',
+    untitled: 'Untitled News',
+    settingsHeading: 'News Settings',
+    icon: Newspaper,
+  },
+  {
+    value: 'teaching',
+    label: 'Teaching',
+    routeHint: '/teaching/...',
+    placeholder: 'satipatthana-discourse',
+    untitled: 'Untitled Teaching',
+    settingsHeading: 'Teaching Settings',
+    icon: BookOpen,
+  },
+  {
+    value: 'page',
+    label: 'Static Page',
+    routeHint: '/...',
+    placeholder: 'about-us',
+    untitled: 'Untitled Page',
+    settingsHeading: 'Page Settings',
+    icon: Layout,
+  },
+];
 
 export default function ContentPageEditor({
   initialItem,
@@ -73,7 +113,7 @@ export default function ContentPageEditor({
   const [activeLang, setActiveLang] = useState<'zh' | 'en'>('zh');
 
   // Publication & Type State
-  const [type, setType] = useState<ContentType>(initialItem?.type || 'post');
+  const [type, setType] = useState<ContentType>(initialItem?.type || 'news');
   const [status, setStatus] = useState<ContentStatus>(initialItem?.status || 'draft');
   const [publishedAt, setPublishedAt] = useState<string>(
     initialItem?.published_at
@@ -115,9 +155,11 @@ export default function ContentPageEditor({
   );
   const [isMediaPickerOpen, setIsMediaPickerOpen] = useState(false);
 
-  // Attached Events (event_articles)
+  // Attached Events (event_articles — News only)
   const [linkedEvents, setLinkedEvents] = useState<AttachedEventSummary[]>(initialEvents);
   const [showEventPicker, setShowEventPicker] = useState(false);
+
+  const activeTypeOption = TYPE_OPTIONS.find((opt) => opt.value === type) || TYPE_OPTIONS[0];
 
   const handleStatusChange = (nextStatus: ContentStatus) => {
     setStatus(nextStatus);
@@ -180,12 +222,12 @@ export default function ContentPageEditor({
       body_en: bodyEn || null,
       cover_asset_id: coverAssetId,
       cover_original_asset_id: coverOriginalAssetId || coverAssetId,
-      is_pinned_in_feed: type === 'post' ? isPinnedInFeed : false,
+      is_pinned_in_feed: type === 'news' ? isPinnedInFeed : false,
       is_standalone: isStandalone,
       slug: slug.trim() || null,
     };
 
-    const linkedEventIds = type === 'post' ? linkedEvents.map((e) => e.id) : [];
+    const linkedEventIds = type === 'news' ? linkedEvents.map((e) => e.id) : [];
 
     try {
       const res = await saveContentPageAction(payload, linkedEventIds);
@@ -217,9 +259,7 @@ export default function ContentPageEditor({
 
   const identifier = slug || shortId;
   const previewUrl = identifier
-    ? type === 'page'
-      ? `/zh/${identifier}`
-      : `/zh/post/${identifier}`
+    ? getContentCanonicalPath('zh', { type, slug: slug || null, short_id: shortId || '' })
     : undefined;
 
   return (
@@ -230,8 +270,8 @@ export default function ContentPageEditor({
         header={
           <EditorHeader
             backHref="/admin/content"
-            title={titleZh || titleEn || (type === 'page' ? 'Untitled Page' : 'Untitled Post')}
-            codeBadge={type === 'page' ? 'PAGE' : 'POST'}
+            title={titleZh || titleEn || activeTypeOption.untitled}
+            codeBadge={type.toUpperCase()}
             isSplitView={isSplitView}
             onToggleSplitView={setIsSplitView}
             previewUrl={previewUrl}
@@ -291,7 +331,7 @@ export default function ContentPageEditor({
               <div className="flex items-center">
                 <Settings2 className="w-4 h-4 text-gray-500 mr-2" />
                 <span className="text-sm font-semibold text-gray-700 uppercase tracking-wider">
-                  {type === 'page' ? 'Page Settings' : 'Post Settings'}
+                  {activeTypeOption.settingsHeading}
                 </span>
               </div>
 
@@ -323,52 +363,38 @@ export default function ContentPageEditor({
                   Classification & Date
                 </h3>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={isReadOnly}
-                    onClick={() => setType('post')}
-                    className={`p-3 rounded-xl border text-left transition-all flex items-start gap-2.5 cursor-pointer disabled:cursor-not-allowed ${
-                      type === 'post'
-                        ? 'bg-indigo-50/80 border-indigo-300 text-indigo-950 ring-2 ring-indigo-500/20'
-                        : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
-                    }`}
-                  >
-                    <FileText
-                      className={`w-4 h-4 mt-0.5 shrink-0 ${
-                        type === 'post' ? 'text-indigo-600' : 'text-gray-400'
-                      }`}
-                    />
-                    <div>
-                      <span className="text-xs font-bold block">Post</span>
-                      <span className="text-[10px] text-gray-500 block mt-0.5 font-mono">
-                        /[locale]/post/...
-                      </span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isReadOnly}
-                    onClick={() => setType('page')}
-                    className={`p-3 rounded-xl border text-left transition-all flex items-start gap-2.5 cursor-pointer disabled:cursor-not-allowed ${
-                      type === 'page'
-                        ? 'bg-indigo-50/80 border-indigo-300 text-indigo-950 ring-2 ring-indigo-500/20'
-                        : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
-                    }`}
-                  >
-                    <Layout
-                      className={`w-4 h-4 mt-0.5 shrink-0 ${
-                        type === 'page' ? 'text-indigo-600' : 'text-gray-400'
-                      }`}
-                    />
-                    <div>
-                      <span className="text-xs font-bold block">Static Page</span>
-                      <span className="text-[10px] text-gray-500 block mt-0.5 font-mono">
-                        /[locale]/...
-                      </span>
-                    </div>
-                  </button>
+                <div className="grid grid-cols-3 gap-2">
+                  {TYPE_OPTIONS.map((opt) => {
+                    const Icon = opt.icon;
+                    const isSelected = type === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        disabled={isReadOnly}
+                        onClick={() => setType(opt.value)}
+                        className={`p-2.5 rounded-xl border text-left transition-all flex flex-col gap-1.5 cursor-pointer disabled:cursor-not-allowed ${
+                          isSelected
+                            ? 'bg-indigo-50/80 border-indigo-300 text-indigo-950 ring-2 ring-indigo-500/20'
+                            : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
+                        }`}
+                      >
+                        <Icon
+                          className={`w-4 h-4 shrink-0 ${
+                            isSelected ? 'text-indigo-600' : 'text-gray-400'
+                          }`}
+                        />
+                        <div>
+                          <span className="text-xs font-bold block leading-tight">
+                            {opt.label}
+                          </span>
+                          <span className="text-[10px] text-gray-500 block mt-0.5 font-mono truncate">
+                            {opt.routeHint}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <FormInput
@@ -377,7 +403,7 @@ export default function ContentPageEditor({
                   value={publishedAt}
                   disabled={isReadOnly}
                   onChange={(e) => setPublishedAt(e.target.value)}
-                  helperText="Auto-populated on first publish if left blank. Shown on both Posts and Static Pages."
+                  helperText="Auto-populated on first publish if left blank."
                 />
               </div>
 
@@ -404,8 +430,8 @@ export default function ContentPageEditor({
 
               <hr className="border-gray-100" />
 
-              {/* 3. RELATED EVENTS (POSTS ONLY) */}
-              {type === 'post' && (
+              {/* 3A. RELATED EVENTS (NEWS ONLY) */}
+              {type === 'news' && (
                 <>
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
@@ -414,7 +440,7 @@ export default function ContentPageEditor({
                           Related Events
                         </h3>
                         <p className="text-[11px] text-gray-500 mt-0.5">
-                          Surfaces this post on the event page and displays the event card alongside this post.
+                          Surfaces this news item on the event page and displays the event card alongside this article.
                         </p>
                       </div>
                       {!isReadOnly && (
@@ -431,7 +457,7 @@ export default function ContentPageEditor({
 
                     {linkedEvents.length === 0 ? (
                       <div className="p-4 bg-gray-50 rounded-xl border border-dashed border-gray-200 text-center text-xs text-gray-400">
-                        No operational events attached to this post.
+                        No operational events attached to this news post.
                       </div>
                     ) : (
                       <div className="space-y-2">
@@ -512,6 +538,23 @@ export default function ContentPageEditor({
                 </>
               )}
 
+              {/* 3B. DHAMMA LIBRARY NOTICE (TEACHING ONLY) */}
+              {type === 'teaching' && (
+                <>
+                  <div className="p-4 bg-emerald-50/60 border border-emerald-200/70 rounded-xl space-y-1.5">
+                    <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
+                      <Headphones className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>Dhamma Library & Source Recordings</span>
+                    </div>
+                    <p className="text-[11px] text-emerald-800/80 leading-relaxed">
+                      Teaching articles surface exclusively in <code className="font-mono">/resources</code> and <code className="font-mono">/teaching/...</code> (never in <code className="font-mono">/news</code>). Source audio/video pairings (<code className="font-mono">article_resources</code>) and reading series (<code className="font-mono">collections</code>) attach directly to this record.
+                    </p>
+                  </div>
+
+                  <hr className="border-gray-100" />
+                </>
+              )}
+
               {/* 4. URL SLUG, PINNING & STANDALONE PRESENTATION */}
               <div className="space-y-4">
                 <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wider">
@@ -529,14 +572,14 @@ export default function ContentPageEditor({
                   slug={slug}
                   disabled={isReadOnly}
                   onChange={setSlug}
-                  pathPrefix={type === 'page' ? '/' : '/post/'}
-                  placeholder={type === 'page' ? 'about-us' : 'autumn-retreat-guide'}
+                  pathPrefix={getContentPathPrefix(type)}
+                  placeholder={activeTypeOption.placeholder}
                 />
 
-                {type === 'post' && (
+                {type === 'news' && (
                   <FormToggle
                     label="Pin to Top of News Feed"
-                    helperText="Highlights this post at the top of the public /news bulletin feed."
+                    helperText="Highlights this article at the top of the public /news bulletin feed."
                     checked={isPinnedInFeed}
                     onChange={(val) => !isReadOnly && setIsPinnedInFeed(val)}
                   />

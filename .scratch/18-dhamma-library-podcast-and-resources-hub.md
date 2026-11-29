@@ -1,14 +1,14 @@
-# Sprint 18: Dhamma Library, Podcast Player & Resources Hub
+# Sprint 18: Dhamma Library, Podcast Player & Resources Hub [READY]
 
 ## Objective
-Deliver the public Dhamma Library at `/[locale]/resources` (audio podcast, embedded YouTube discourses, edited teaching articles, and published ebooks), a persistent zero-login **audio-only** podcast mini-player with full queue management, bi-directional Edited Article ⟷ Source Recording pairing, and ongoing Admin operational tools (including fixing the Media Pool drag-and-drop navigation bug).
+Deliver the public Dhamma Library at `/[locale]/resources` (audio podcast, embedded YouTube discourses, edited teaching articles, and published ebooks), a persistent zero-login **audio-only** podcast mini-player with full queue management, bi-directional Edited Article ⟷ Source Recording pairing, and ongoing Admin operational tools (including playable previews for seeded media resources and fixing the Media Pool drag-and-drop navigation bug).
 
 ---
 
 ## 1. Public Dhamma Library UX (`/[locale]/resources`)
 * **Single Library Route:** All evergreen Dhamma content (`resources`, `collections`, and `content_pages` where `type = 'teaching'`) lives under `/[locale]/resources`.
 * **Three-Dimensional Browsing:**
-  * **Format Tabs:** `全部 All` | `錄音 Audio` | `錄影 Video` | `文字 Articles` | `書籍 Ebooks`
+  * **Format Tabs:** `全部 All` | `錄音 Audio` | `錄影 Video` | `文章 Articles` | `書籍 Ebooks`
   * **Practice Category Pills (6 Pillar Tags):** `Guided Meditation / 禪修引導` | `Dhamma Discourse / 佛法開示` | `Dhamma Q&A / 佛法答疑` | `Active Practice / 動中修行` | `Dialogue & Interview / 對談與訪談` | `Ebooks / 出版書籍`
   * **Curated Collections Shelf (`collections`):**
     * `audio_playlist` → displayed as **錄音播放清單 / Audio Playlist** (flat chronological track list, with **"Play All"** and **"+ Add Playlist to Queue"** actions).
@@ -43,7 +43,7 @@ Deliver the public Dhamma Library at `/[locale]/resources` (audio podcast, embed
 ---
 
 ## 4. Ongoing Admin Operations (`/admin/resources`, `/admin/collections` & Uploader Fix)
-* **Drag-and-Drop Navigation Bug Fix:** Harden the Media Pool uploader and new Batch Audio Dropzone with `e.preventDefault(); e.stopPropagation();` on dropzone `dragenter`/`dragover`/`drop` handlers plus a `window`-level `dragover`/`drop` guard while mounted so missed drops never navigate the browser tab away from the page.
-* **Admin Resources & Collections Manager:** CRUD for audio, video, ebooks (`media_meta.readmoo_url`), `article_resources` links, and flat-ordered `collections` (`audio_playlist`, `video_playlist`, `article_series`).
-* **Batch Audio Dropzone:** Multi-file MP3 uploader that parses `YYYY年MM月DD日...引导/开示/答疑.mp3` filenames to pre-fill date, title, duration, pillar tag, and target `audio_playlist` in one step.
-* **WeChat Article Importer (in `ContentPageEditor.tsx`):** Paste a WeChat URL to fetch HTML, mirror inline images to R2, strip raw HTML into clean pure Markdown, apply `opencc-js` (`s2hk`) + `s2hk-glossary.json`, and pre-fill the editor.
+* **Drag-and-Drop Navigation Bug Fix:** Harden the Media Pool uploader (`/admin/assets`) and new Batch Audio Dropzone with `e.preventDefault(); e.stopPropagation();` on dropzone `dragenter`/`dragover`/`drop` handlers plus a `window`-level `dragover`/`drop` guard while mounted so missed drops never navigate the browser tab away from the page.
+* **Admin Resources & Collections Manager (`/admin/resources`, `/admin/collections`):** CRUD for audio, video, and ebooks (`media_meta.readmoo_url`) with inline playable audio players, YouTube embed previews, and direct PDF links (complementing raw R2 file thumbnails in `/admin/assets`), plus `article_resources` pairing controls and flat-ordered `collections` management (`audio_playlist`, `video_playlist`, `article_series`).
+* **Batch Audio Dropzone:** Multi-file MP3 uploader that parses `+`-delimited (`YYYY年MM月DD日+阿赞耀+禅修课-开示.mp3`) and space-delimited filenames via shared `s2hk` + `s2hk-glossary.json` rules to pre-fill `recorded_at`, speaker, title, duration, pillar tag, and target `audio_playlist` in one step.
+* **WeChat Article Importer (in `ContentPageEditor.tsx`):** Paste a WeChat article URL to fetch HTML, strip decorative images, empty banner links, embedded audio widgets, leading promo links, and recurring Ajahn Yiu bio footers into strict pure Markdown (`#` section subtitles + preserved `**bold**`), apply `opencc-js` (`cn` → `hk`) + single-pass `s2hk-glossary.json` + HK corner brackets (`「」`/`『』`), and pre-fill the editor.
