@@ -116,6 +116,13 @@ export default function ContentArticleLayout({
                 <MarkdownRenderer
                   content={body}
                   baseHeadingLevel={2}
+                  linkedResources={content.linked_resources}
+                  locale={locale}
+                  articlePath={
+                    content.type === 'teaching'
+                      ? `/teaching/${content.slug || content.short_id}`
+                      : null
+                  }
                   className="text-base leading-[1.8] text-ink-body"
                 />
               </div>

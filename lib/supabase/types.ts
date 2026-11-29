@@ -46,6 +46,7 @@ export type Database = {
           relation_type: string
           resource_id: string
           sort_order: number
+          start_seconds: number | null
         }
         Insert: {
           article_id: string
@@ -53,6 +54,7 @@ export type Database = {
           relation_type?: string
           resource_id: string
           sort_order?: number
+          start_seconds?: number | null
         }
         Update: {
           article_id?: string
@@ -60,6 +62,7 @@ export type Database = {
           relation_type?: string
           resource_id?: string
           sort_order?: number
+          start_seconds?: number | null
         }
         Relationships: [
           {

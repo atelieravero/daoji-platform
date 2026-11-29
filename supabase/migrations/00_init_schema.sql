@@ -320,10 +320,16 @@ CREATE TABLE IF NOT EXISTS article_resources (
     article_id UUID NOT NULL REFERENCES content_pages(id) ON DELETE CASCADE,
     resource_id UUID NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
     relation_type TEXT NOT NULL DEFAULT 'source_audio' CHECK (relation_type IN ('source_audio', 'source_video', 'related')),
+    start_seconds INTEGER CHECK (start_seconds IS NULL OR start_seconds >= 0),
     sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (article_id, resource_id)
 );
+
+-- Idempotent migration for existing article_resources deployments
+ALTER TABLE article_resources
+  ADD COLUMN IF NOT EXISTS start_seconds INTEGER
+  CHECK (start_seconds IS NULL OR start_seconds >= 0);
 
 -- 5.5 Curated Collections (Audio Playlists, Video Playlists & Article Series)
 CREATE TABLE IF NOT EXISTS collections (

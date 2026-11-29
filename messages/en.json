@@ -157,6 +157,25 @@
     "addToQueue": "Add to Queue",
     "addPlaylistToQueue": "Add Playlist to Queue"
   },
+  "Player": {
+    "audioPlayer": "Audio Player",
+    "play": "Play",
+    "pause": "Pause",
+    "rewind15": "Rewind 15 seconds",
+    "forward30": "Forward 30 seconds",
+    "seekPosition": "Seek playback position",
+    "playbackSpeed": "Playback speed",
+    "queueTitle": "Playing Queue",
+    "clearQueue": "Clear",
+    "closeQueue": "Close queue",
+    "closePlayer": "Close player",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "removeTrack": "Remove track",
+    "openArticle": "Read Edited Article",
+    "inQueue": "In Queue",
+    "startsAt": "Starts at {time}"
+  },
   "Languages": {
     "cantonese": "Cantonese",
     "mandarin": "Mandarin",

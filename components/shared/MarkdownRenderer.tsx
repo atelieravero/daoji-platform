@@ -4,20 +4,19 @@ import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import remarkGfm from 'remark-gfm';
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
+import type { PlayableResourceRef } from '@/lib/media-utils';
+import InlineMediaTrigger from '@/components/public/audio/InlineMediaTrigger';
 
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
 interface MarkdownRendererProps {
   content?: string;
   className?: string;
-  /**
-   * The semantic & visual heading level that Markdown `#` (level 1) should render as.
-   * - 2 (default): Page / Post / Event main body (where the page title itself is h1)
-   * - 3: Form header subtitles and success messages
-   * - 4: Form informational (`info`) blocks
-   * - 5: Form question descriptions / hints
-   */
   baseHeadingLevel?: HeadingLevel;
+  /** Optional linked audio/video resources enabling inline {{play|MM:SS}} triggers */
+  linkedResources?: PlayableResourceRef[];
+  locale?: string;
+  articlePath?: string | null;
 }
 
 const HEADING_STYLES: Record<HeadingLevel, string> = {
@@ -33,46 +32,53 @@ export default function MarkdownRenderer({
   content,
   className = '',
   baseHeadingLevel = 2,
+  linkedResources,
+  locale = 'zh',
+  articlePath = null,
 }: MarkdownRendererProps) {
   if (!content) return null;
 
-  // 1. Temporarily protect fenced code blocks, markdown links/images, and raw URLs
+  // 1. Temporarily protect fenced code blocks, inline code, links/images, and raw URLs
   const placeholders: string[] = [];
 
   let protectedContent = content
-    // Protect fenced code blocks
     .replace(/(```[\s\S]*?```)/g, (match) => {
       placeholders.push(match);
       return `@@MD_PROTECTED_TOKEN_${placeholders.length - 1}@@`;
     })
-    // Match ![alt](url) and [text](url)
+    .replace(/(`[^`\n]+`)/g, (match) => {
+      placeholders.push(match);
+      return `@@MD_PROTECTED_TOKEN_${placeholders.length - 1}@@`;
+    })
     .replace(/(!?\[[\s\S]*?\]\([^\)]+\))/g, (match) => {
       placeholders.push(match);
       return `@@MD_PROTECTED_TOKEN_${placeholders.length - 1}@@`;
     })
-    // Match standalone http/https URLs
     .replace(/(https?:\/\/[^\s<>"]+)/g, (match) => {
       placeholders.push(match);
       return `@@MD_PROTECTED_TOKEN_${placeholders.length - 1}@@`;
     });
 
-  // 2. Safely apply custom syntax replacements only to prose text
-  // Also normalize line-start `#標題` without a space into `# 標題` for CJK convenience
+  // 2. Apply custom prose syntax replacements
   protectedContent = protectedContent
     .replace(/^(#{1,6})([^\s#])/gm, '$1 $2')
     .replace(/!!(.*?)!!/g, '<span class="text-status-danger font-medium">$1</span>')
     .replace(
       /(?<!\w)__(.*?)__(?!\w)/g,
       '<u class="underline decoration-stone-400 underline-offset-4 text-ink-primary">$1</u>'
+    )
+    .replace(
+      /\{\{\s*(play(?::[A-Za-z0-9_-]+)?(?:\|[0-9:]+)?)\s*\}\}/gi,
+      (_, spec: string) =>
+        `<span data-daoji-play="true" data-spec="${spec.replace(/"/g, '')}"></span>`
     );
 
-  // 3. Restore all original code blocks, links, images, and URLs
+  // 3. Restore protected segments
   const finalContent = protectedContent.replace(
     /@@MD_PROTECTED_TOKEN_(\d+)@@/g,
     (_, index) => placeholders[Number(index)]
   );
 
-  // Helper to shift markdown heading level (1..6) relative to baseHeadingLevel
   const createHeadingRenderer = (markdownLevel: HeadingLevel) => {
     const effectiveLevel = Math.min(
       6,
@@ -107,6 +113,21 @@ export default function MarkdownRenderer({
           h4: createHeadingRenderer(4),
           h5: createHeadingRenderer(5),
           h6: createHeadingRenderer(6),
+          span: ({ node, ...props }: any) => {
+            if (props['data-daoji-play'] === 'true') {
+              const spec = props['data-spec'];
+              if (!spec || !linkedResources?.length) return null;
+              return (
+                <InlineMediaTrigger
+                  spec={spec}
+                  linkedResources={linkedResources}
+                  locale={locale}
+                  articlePath={articlePath}
+                />
+              );
+            }
+            return <span {...props} />;
+          },
           p: ({ node, ...props }) => (
             <p className="mb-4 last:mb-0 leading-[1.8]" {...props} />
           ),

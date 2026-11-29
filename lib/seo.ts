@@ -26,8 +26,8 @@ export function stripMarkdownToPlainText(markdown?: string | null): string {
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     // Remove custom red warning markers !!text!!
     .replace(/!!([^!]+)!!/g, '$1')
-    // Remove template placeholders like {{TOKEN_BOX}}
-    .replace(/\{\{[A-Z0-9_]+\}\}/g, ' ')
+    // Remove template placeholders like {{TOKEN_BOX}} and inline {{play|10:24}} triggers
+    .replace(/\{\{[^}]+\}\}/g, ' ')
     // Remove HTML tags
     .replace(/<[^>]+>/g, ' ')
     // Remove headings, blockquotes, list markers, horizontal rules, emphasis

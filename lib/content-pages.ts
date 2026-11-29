@@ -44,8 +44,11 @@ export interface PublicLinkedResourceItem {
   external_url: string | null;
   title_zh: string;
   title_en: string | null;
+  author_speaker_zh: string | null;
+  author_speaker_en: string | null;
   duration_seconds: number | null;
   recorded_at: string | null;
+  start_seconds: number | null;
   media_meta: Record<string, any> | null;
   target_asset?: {
     file_url: string;
@@ -56,9 +59,30 @@ export interface PublicLinkedResourceItem {
   } | null;
 }
 
+export interface PublicArticleSeriesSibling {
+  id: string;
+  short_id: string;
+  slug: string | null;
+  title_zh: string;
+  title_en: string | null;
+}
+
+export interface PublicArticleSeriesNav {
+  collection_id: string;
+  collection_short_id: string;
+  collection_slug: string | null;
+  title_zh: string;
+  title_en: string | null;
+  current_position: number;
+  total_items: number;
+  prev: PublicArticleSeriesSibling | null;
+  next: PublicArticleSeriesSibling | null;
+}
+
 export interface PublicContentDetail extends ContentPageRecord {
   related_events: PublicRelatedEventItem[];
   linked_resources: PublicLinkedResourceItem[];
+  series_navs: PublicArticleSeriesNav[];
 }
 
 /**
@@ -106,6 +130,7 @@ export async function getPublicContentByIdOrSlug(
       ...(page as ContentPageRecord),
       related_events: [],
       linked_resources: [],
+      series_navs: [],
     };
   }
 
@@ -153,12 +178,15 @@ export async function getPublicContentByIdOrSlug(
   }
 
   let linkedResources: PublicLinkedResourceItem[] = [];
+  let seriesNavs: PublicArticleSeriesNav[] = [];
+
   if (page.type === 'teaching') {
     const { data: resourceLinks, error: resourceLinksError } = await supabase
       .from('article_resources')
       .select(
         `
         relation_type,
+        start_seconds,
         sort_order,
         resource:resources(
           id,
@@ -168,6 +196,8 @@ export async function getPublicContentByIdOrSlug(
           external_url,
           title_zh,
           title_en,
+          author_speaker_zh,
+          author_speaker_en,
           duration_seconds,
           recorded_at,
           media_meta,
@@ -185,20 +215,107 @@ export async function getPublicContentByIdOrSlug(
     }
 
     linkedResources = (resourceLinks || [])
-      .filter((item: any) => item.resource && ['published', 'unlisted'].includes(item.resource.status))
+      .filter(
+        (item: any) =>
+          item.resource && ['published', 'unlisted'].includes(item.resource.status)
+      )
       .map((item: any) => {
         const { status, ...rest } = item.resource;
         return {
           ...rest,
           relation_type: item.relation_type,
+          start_seconds: item.start_seconds ?? null,
         } as PublicLinkedResourceItem;
       });
+
+    const { data: membershipRows, error: seriesError } = await supabase
+      .from('collection_items')
+      .select(
+        `
+        collection_id,
+        collection:collections(
+          id,
+          short_id,
+          slug,
+          collection_type,
+          title_zh,
+          title_en,
+          status
+        )
+      `
+      )
+      .eq('article_id', page.id);
+
+    if (seriesError) {
+      console.error('[getPublicContentByIdOrSlug] collection_items error:', seriesError);
+    }
+
+    const validSeries = (membershipRows || [])
+      .map((row: any) => row.collection)
+      .filter(
+        (col: any) =>
+          col &&
+          col.collection_type === 'article_series' &&
+          ['published', 'unlisted'].includes(col.status)
+      );
+
+    for (const col of validSeries) {
+      const { data: siblings } = await supabase
+        .from('collection_items')
+        .select(
+          `
+          sort_order,
+          article:content_pages(
+            id,
+            short_id,
+            slug,
+            title_zh,
+            title_en,
+            status
+          )
+        `
+        )
+        .eq('collection_id', col.id)
+        .not('article_id', 'is', null)
+        .order('sort_order', { ascending: true });
+
+      const orderedArticles = (siblings || [])
+        .map((s: any) => s.article)
+        .filter((a: any) => a && (a.status === 'published' || a.id === page.id));
+
+      const idx = orderedArticles.findIndex((a: any) => a.id === page.id);
+      if (idx === -1) continue;
+
+      const toSibling = (a: any): PublicArticleSeriesSibling | null =>
+        a
+          ? {
+              id: a.id,
+              short_id: a.short_id,
+              slug: a.slug,
+              title_zh: a.title_zh,
+              title_en: a.title_en,
+            }
+          : null;
+
+      seriesNavs.push({
+        collection_id: col.id,
+        collection_short_id: col.short_id,
+        collection_slug: col.slug,
+        title_zh: col.title_zh,
+        title_en: col.title_en,
+        current_position: idx + 1,
+        total_items: orderedArticles.length,
+        prev: toSibling(orderedArticles[idx - 1]),
+        next: toSibling(orderedArticles[idx + 1]),
+      });
+    }
   }
 
   return {
     ...(page as ContentPageRecord),
     related_events: relatedEvents,
     linked_resources: linkedResources,
+    series_navs: seriesNavs,
   };
 }
 

@@ -157,6 +157,25 @@
     "addToQueue": "加入待播",
     "addPlaylistToQueue": "整份加入待播"
   },
+  "Player": {
+    "audioPlayer": "音頻播放器",
+    "play": "播放",
+    "pause": "暫停",
+    "rewind15": "倒退 15 秒",
+    "forward30": "快轉 30 秒",
+    "seekPosition": "調整播放進度",
+    "playbackSpeed": "播放速度",
+    "queueTitle": "待播清單",
+    "clearQueue": "清空",
+    "closeQueue": "關閉清單",
+    "closePlayer": "關閉播放器",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "removeTrack": "移除曲目",
+    "openArticle": "閱讀文字整理稿",
+    "inQueue": "已在待播清單",
+    "startsAt": "從 {time} 開始"
+  },
   "Languages": {
     "cantonese": "粵語",
     "mandarin": "華語普通話",
