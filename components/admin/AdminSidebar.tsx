@@ -3,10 +3,20 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { 
-  Calendar, FileText, BookOpen, FileSpreadsheet, 
-  Image as ImageIcon, Tag as TagIcon, Users, History, 
-  LogOut, ShieldCheck, PanelLeftClose, PanelLeft
+import {
+  Calendar,
+  FileText,
+  BookOpen,
+  FileSpreadsheet,
+  BedDouble,
+  Image as ImageIcon,
+  Tag as TagIcon,
+  Users,
+  History,
+  LogOut,
+  ShieldCheck,
+  PanelLeftClose,
+  PanelLeft,
 } from 'lucide-react';
 
 interface AdminSidebarProps {
@@ -17,6 +27,7 @@ interface AdminSidebarProps {
   canViewArticles: boolean;
   canViewResources: boolean;
   canViewForms: boolean;
+  canViewLodge?: boolean;
   canViewAssets: boolean;
   canViewTags: boolean;
   canViewTeam: boolean;
@@ -32,6 +43,7 @@ export default function AdminSidebar({
   canViewArticles,
   canViewResources,
   canViewForms,
+  canViewLodge = false,
   canViewAssets,
   canViewTags,
   canViewTeam,
@@ -83,7 +95,6 @@ export default function AdminSidebar({
     >
       {/* TOP BRAND & NAV ITEMS */}
       <div className="flex flex-col flex-1 overflow-y-auto overflow-x-hidden">
-        
         {/* LOGO & COLLAPSE TOGGLE */}
         <div
           className={`h-16 flex items-center border-b border-slate-800 bg-slate-950/50 shrink-0 ${
@@ -96,8 +107,12 @@ export default function AdminSidebar({
             </div>
             {!isCollapsed && (
               <div className="ml-3 truncate">
-                <span className="font-bold text-white text-sm tracking-wide block">Daoji Admin</span>
-                <span className="block text-[10px] text-slate-500 font-mono">Platform v2.0</span>
+                <span className="font-bold text-white text-sm tracking-wide block">
+                  Daoji Admin
+                </span>
+                <span className="block text-[10px] text-slate-500 font-mono">
+                  Platform v2.0
+                </span>
               </div>
             )}
           </div>
@@ -118,7 +133,6 @@ export default function AdminSidebar({
 
         {/* NAVIGATION GROUPS */}
         <nav className={`py-4 space-y-6 ${isCollapsed ? 'px-2' : 'px-3'}`}>
-          
           {/* GROUP 1: OPERATIONS & CONTENT */}
           <div>
             {!isCollapsed && (
@@ -133,7 +147,11 @@ export default function AdminSidebar({
                   title={isCollapsed ? 'Events' : undefined}
                   className={navItemClass('/admin/events')}
                 >
-                  <Calendar className={`w-4 h-4 shrink-0 text-indigo-400 ${!isCollapsed ? 'mr-2.5' : ''}`} />
+                  <Calendar
+                    className={`w-4 h-4 shrink-0 text-indigo-400 ${
+                      !isCollapsed ? 'mr-2.5' : ''
+                    }`}
+                  />
                   {!isCollapsed && <span className="truncate">Events</span>}
                 </Link>
               )}
@@ -144,7 +162,11 @@ export default function AdminSidebar({
                   title={isCollapsed ? 'Pages & Posts' : undefined}
                   className={navItemClass('/admin/content')}
                 >
-                  <FileText className={`w-4 h-4 shrink-0 text-sky-400 ${!isCollapsed ? 'mr-2.5' : ''}`} />
+                  <FileText
+                    className={`w-4 h-4 shrink-0 text-sky-400 ${
+                      !isCollapsed ? 'mr-2.5' : ''
+                    }`}
+                  />
                   {!isCollapsed && <span className="truncate">Pages & Posts</span>}
                 </Link>
               )}
@@ -155,7 +177,11 @@ export default function AdminSidebar({
                   title={isCollapsed ? 'Knowledge Hub' : undefined}
                   className={navItemClass('/admin/resources')}
                 >
-                  <BookOpen className={`w-4 h-4 shrink-0 text-amber-400 ${!isCollapsed ? 'mr-2.5' : ''}`} />
+                  <BookOpen
+                    className={`w-4 h-4 shrink-0 text-amber-400 ${
+                      !isCollapsed ? 'mr-2.5' : ''
+                    }`}
+                  />
                   {!isCollapsed && <span className="truncate">Knowledge Hub</span>}
                 </Link>
               )}
@@ -166,8 +192,29 @@ export default function AdminSidebar({
                   title={isCollapsed ? 'Forms & Submissions' : undefined}
                   className={navItemClass('/admin/forms')}
                 >
-                  <FileSpreadsheet className={`w-4 h-4 shrink-0 text-emerald-400 ${!isCollapsed ? 'mr-2.5' : ''}`} />
-                  {!isCollapsed && <span className="truncate">Forms & Submissions</span>}
+                  <FileSpreadsheet
+                    className={`w-4 h-4 shrink-0 text-emerald-400 ${
+                      !isCollapsed ? 'mr-2.5' : ''
+                    }`}
+                  />
+                  {!isCollapsed && (
+                    <span className="truncate">Forms & Submissions</span>
+                  )}
+                </Link>
+              )}
+
+              {canViewLodge && (
+                <Link
+                  href="/admin/lodge"
+                  title={isCollapsed ? 'Lodge' : undefined}
+                  className={navItemClass('/admin/lodge')}
+                >
+                  <BedDouble
+                    className={`w-4 h-4 shrink-0 text-teal-400 ${
+                      !isCollapsed ? 'mr-2.5' : ''
+                    }`}
+                  />
+                  {!isCollapsed && <span className="truncate">Lodge</span>}
                 </Link>
               )}
             </div>
@@ -190,7 +237,11 @@ export default function AdminSidebar({
                     title={isCollapsed ? 'Media Pool' : undefined}
                     className={navItemClass('/admin/assets')}
                   >
-                    <ImageIcon className={`w-4 h-4 shrink-0 text-pink-400 ${!isCollapsed ? 'mr-2.5' : ''}`} />
+                    <ImageIcon
+                      className={`w-4 h-4 shrink-0 text-pink-400 ${
+                        !isCollapsed ? 'mr-2.5' : ''
+                      }`}
+                    />
                     {!isCollapsed && <span className="truncate">Media Pool</span>}
                   </Link>
                 )}
@@ -201,8 +252,14 @@ export default function AdminSidebar({
                     title={isCollapsed ? 'Taxonomy & Tags' : undefined}
                     className={navItemClass('/admin/tags')}
                   >
-                    <TagIcon className={`w-4 h-4 shrink-0 text-purple-400 ${!isCollapsed ? 'mr-2.5' : ''}`} />
-                    {!isCollapsed && <span className="truncate">Taxonomy & Tags</span>}
+                    <TagIcon
+                      className={`w-4 h-4 shrink-0 text-purple-400 ${
+                        !isCollapsed ? 'mr-2.5' : ''
+                      }`}
+                    />
+                    {!isCollapsed && (
+                      <span className="truncate">Taxonomy & Tags</span>
+                    )}
                   </Link>
                 )}
               </div>
@@ -226,8 +283,14 @@ export default function AdminSidebar({
                     title={isCollapsed ? 'Team Members' : undefined}
                     className={navItemClass('/admin/team')}
                   >
-                    <Users className={`w-4 h-4 shrink-0 text-slate-400 ${!isCollapsed ? 'mr-2.5' : ''}`} />
-                    {!isCollapsed && <span className="truncate">Team Members</span>}
+                    <Users
+                      className={`w-4 h-4 shrink-0 text-slate-400 ${
+                        !isCollapsed ? 'mr-2.5' : ''
+                      }`}
+                    />
+                    {!isCollapsed && (
+                      <span className="truncate">Team Members</span>
+                    )}
                   </Link>
                 )}
 
@@ -237,19 +300,22 @@ export default function AdminSidebar({
                     title={isCollapsed ? 'Audit Logs' : undefined}
                     className={navItemClass('/admin/logs')}
                   >
-                    <History className={`w-4 h-4 shrink-0 text-slate-400 ${!isCollapsed ? 'mr-2.5' : ''}`} />
+                    <History
+                      className={`w-4 h-4 shrink-0 text-slate-400 ${
+                        !isCollapsed ? 'mr-2.5' : ''
+                      }`}
+                    />
                     {!isCollapsed && <span className="truncate">Audit Logs</span>}
                   </Link>
                 )}
               </div>
             </div>
           )}
-
         </nav>
       </div>
 
       {/* USER PROFILE & LOGOUT FOOTER */}
-      <div className={`border-t border-slate-800 bg-slate-950/40 p-3 shrink-0`}>
+      <div className="border-t border-slate-800 bg-slate-950/40 p-3 shrink-0">
         {isCollapsed ? (
           <div className="flex flex-col items-center gap-2">
             <div
@@ -284,7 +350,7 @@ export default function AdminSidebar({
                 </div>
               </div>
             </div>
-            
+
             <form action={signOutAction}>
               <button
                 type="submit"

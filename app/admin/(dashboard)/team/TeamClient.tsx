@@ -25,6 +25,8 @@ const ROLE_BADGE_STYLES: Record<string, string> = {
   form_editor: 'bg-amber-50 text-amber-700 border-amber-200',
   submission_viewer: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   content_editor: 'bg-sky-50 text-sky-700 border-sky-200',
+  lodge_admin: 'bg-teal-50 text-teal-700 border-teal-200',
+  lodge_viewer: 'bg-slate-100 text-slate-700 border-slate-200',
 };
 
 function getInitials(name?: string, email?: string): string {

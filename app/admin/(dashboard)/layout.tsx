@@ -39,6 +39,7 @@ export default async function AdminLayout({
   const canViewArticles = hasPermission(userRoles, 'articles:view');
   const canViewResources = hasPermission(userRoles, 'resources:view');
   const canViewForms = hasPermission(userRoles, 'forms:view');
+  const canViewLodge = hasPermission(userRoles, 'lodge:read');
   const canViewAssets = hasPermission(userRoles, 'assets:view');
   const canViewTags = hasPermission(userRoles, 'tags:view');
   const canViewTeam = hasPermission(userRoles, 'team:view');
@@ -57,6 +58,7 @@ export default async function AdminLayout({
         canViewArticles={canViewArticles}
         canViewResources={canViewResources}
         canViewForms={canViewForms}
+        canViewLodge={canViewLodge}
         canViewAssets={canViewAssets}
         canViewTags={canViewTags}
         canViewTeam={canViewTeam}

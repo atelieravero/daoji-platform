@@ -174,9 +174,11 @@ CREATE TABLE IF NOT EXISTS forms (
     event_id UUID NOT NULL REFERENCES events(id) ON DELETE SET NULL,
     title TEXT NOT NULL,
     is_followup BOOLEAN DEFAULT FALSE,
+    module_scope TEXT NOT NULL DEFAULT 'general' CHECK (module_scope IN ('general', 'lodge')),
     status TEXT DEFAULT 'draft' CHECK (status IN ('draft', 'open', 'closed')),
     schema JSONB NOT NULL DEFAULT '{}'::jsonb,
     status_config JSONB NOT NULL DEFAULT '{"enabled": false, "fields": []}'::jsonb,
+    lodge_config JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     CONSTRAINT forms_event_id_fkey FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE SET NULL
@@ -185,13 +187,18 @@ CREATE TABLE IF NOT EXISTS forms (
 ALTER TABLE forms
   ADD COLUMN IF NOT EXISTS status_config JSONB NOT NULL DEFAULT '{"enabled": false, "fields": []}'::jsonb;
 
--- Circular FK connection for Events linked form
-ALTER TABLE events 
-  DROP CONSTRAINT IF EXISTS events_linked_form_id_fkey;
+ALTER TABLE forms
+  ADD COLUMN IF NOT EXISTS module_scope TEXT NOT NULL DEFAULT 'general';
 
-ALTER TABLE events 
-  ADD CONSTRAINT events_linked_form_id_fkey 
-  FOREIGN KEY (linked_form_id) REFERENCES forms(id) ON DELETE SET NULL;
+ALTER TABLE forms
+  DROP CONSTRAINT IF EXISTS forms_module_scope_check;
+
+ALTER TABLE forms
+  ADD CONSTRAINT forms_module_scope_check
+  CHECK (module_scope IN ('general', 'lodge'));
+
+ALTER TABLE forms
+  ADD COLUMN IF NOT EXISTS lodge_config JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 -- 4.2 Form Submissions
 CREATE TABLE IF NOT EXISTS submissions (
@@ -440,6 +447,16 @@ CREATE INDEX IF NOT EXISTS idx_submissions_event_code_token ON submissions(event
 CREATE INDEX IF NOT EXISTS idx_submissions_event_code_seq ON submissions(event_code, applicant_seq_num DESC);
 CREATE INDEX IF NOT EXISTS idx_submissions_form_date ON submissions(form_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_submissions_challenge_lookup ON submissions(event_code, applicant_phone_suffix, applicant_name, is_archived, is_test);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_forms_single_lodge
+  ON forms (module_scope)
+  WHERE module_scope = 'lodge';
+CREATE INDEX IF NOT EXISTS idx_submissions_form_token_created
+  ON submissions (form_id, applicant_token, created_at DESC)
+  WHERE is_archived = FALSE;
+CREATE INDEX IF NOT EXISTS idx_submissions_form_anchors
+  ON submissions (form_id, applicant_token)
+  WHERE applicant_name IS NOT NULL AND is_archived = FALSE;
 
 -- Content Pages, Resources & Collections
 CREATE UNIQUE INDEX IF NOT EXISTS idx_content_pages_slug_unique ON content_pages(slug) WHERE slug IS NOT NULL;

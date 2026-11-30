@@ -1,10 +1,13 @@
+// app/admin/(dashboard)/forms/builder/actions.ts
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
-import { requirePermission } from '@/lib/auth-guards';
+import {
+  assertFormPermission,
+  getActiveStaffContext,
+} from '@/lib/auth-guards';
 import { hasPermission, Role } from '@/lib/permissions';
 import { revalidatePath } from 'next/cache';
-import { canonicalizeApplicantName, canonicalizePhoneSuffix } from '@/lib/applicant-identity';
 
 export interface FormEventOption {
   id: string;
@@ -13,6 +16,7 @@ export interface FormEventOption {
   code: string | null;
   short_id: string;
   status: string;
+  timezone?: string;
 }
 
 /**
@@ -23,7 +27,10 @@ export async function getFormBuilderPermissionsAction(): Promise<{
   canCreate: boolean;
 }> {
   const supabase = await createClient();
-  const { data: { user }, error } = await supabase.auth.getUser();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
 
   if (error || !user) {
     return { canEdit: false, canCreate: false };
@@ -47,15 +54,23 @@ export async function getFormBuilderPermissionsAction(): Promise<{
 }
 
 /**
- * Fetch real events list for Form Builder linkage (requires view_schema).
+ * Fetch real events list for Form Builder linkage (requires forms:view_schema OR lodge:manage).
  */
 export async function getEventsForFormBuilder(): Promise<FormEventOption[]> {
-  await requirePermission('forms:view_schema');
-  const supabase = await createClient();
+  const { profile } = await getActiveStaffContext();
+  const canAccess =
+    hasPermission(profile.roles, 'forms:view_schema') ||
+    hasPermission(profile.roles, 'lodge:manage') ||
+    hasPermission(profile.roles, 'lodge:read');
 
+  if (!canAccess) {
+    throw new Error('Forbidden: Cannot list events for form builder.');
+  }
+
+  const supabase = await createClient();
   const { data, error } = await supabase
     .from('events')
-    .select('id, title_zh, title_en, code, short_id, status')
+    .select('id, title_zh, title_en, code, short_id, status, timezone')
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -67,10 +82,10 @@ export async function getEventsForFormBuilder(): Promise<FormEventOption[]> {
 }
 
 /**
- * Fetches form schema by ID (requires view_schema).
+ * Fetches form schema by ID with strict module_scope RBAC isolation.
  */
 export async function getFormSchema(id: string) {
-  await requirePermission('forms:view_schema');
+  await assertFormPermission(id, 'forms:view_schema', 'lodge:read');
   const supabase = await createClient();
 
   const { data, error } = await supabase
@@ -88,18 +103,31 @@ export async function getFormSchema(id: string) {
 }
 
 /**
- * Saves or updates form schema (strictly requires forms:edit & draft status),
- * and recalculates identity anchor fields on all existing submissions.
+ * Saves or updates form schema (strictly requires draft status and module-scoped edit permission).
+ * Does NOT retroactively mutate historical submissions.
  */
-export async function saveFormSchema(payload: {
-  event_id?: string | null;
-  slug: string; 
-  title: string;
-  is_followup: boolean;
-  schema: any;
-}, id?: string | null) {
-  await requirePermission('forms:edit');
+export async function saveFormSchema(
+  payload: {
+    event_id?: string | null;
+    slug: string;
+    title: string;
+    is_followup: boolean;
+    schema: any;
+  },
+  id?: string | null
+) {
   const supabase = await createClient();
+  let moduleScope: 'general' | 'lodge' = 'general';
+
+  if (id) {
+    const guard = await assertFormPermission(id, 'forms:edit', 'lodge:manage');
+    moduleScope = guard.moduleScope;
+  } else {
+    const { profile } = await getActiveStaffContext();
+    if (!hasPermission(profile.roles, 'forms:create')) {
+      throw new Error('Forbidden: Missing required permission "forms:create".');
+    }
+  }
 
   const eventId = payload.event_id?.trim();
   if (!eventId || eventId === 'none') {
@@ -109,9 +137,10 @@ export async function saveFormSchema(payload: {
   const cleanPayload: Record<string, any> = {
     title: payload.title,
     slug: payload.slug,
-    is_followup: Boolean(payload.is_followup),
+    is_followup: moduleScope === 'lodge' ? false : Boolean(payload.is_followup),
     schema: payload.schema,
     event_id: eventId,
+    updated_at: new Date().toISOString(),
   };
 
   let error;
@@ -129,7 +158,9 @@ export async function saveFormSchema(payload: {
     }
 
     if (existingForm.status !== 'draft') {
-      throw new Error('Action blocked: Form schema cannot be modified while open or closed. Please revert to draft status first.');
+      throw new Error(
+        'Action blocked: Form schema cannot be modified while open or closed. Please revert to draft status first.'
+      );
     }
 
     const res = await (supabase.from('forms') as any)
@@ -137,18 +168,16 @@ export async function saveFormSchema(payload: {
       .eq('id', id);
     error = res.error;
 
-    // Invalidate old slug paths if slug changed
     if (existingForm.slug && existingForm.slug !== cleanPayload.slug) {
       revalidatePath(`/zh/form/${existingForm.slug}`);
       revalidatePath(`/en/form/${existingForm.slug}`);
     }
   } else {
-    await requirePermission('forms:create');
     const res = await (supabase.from('forms') as any)
-      .insert([cleanPayload])
+      .insert([{ ...cleanPayload, module_scope: 'general' }])
       .select('id')
       .single();
-    
+
     error = res.error;
     if (res.data) {
       savedId = res.data.id;
@@ -160,36 +189,13 @@ export async function saveFormSchema(payload: {
     throw new Error(error.message || 'Failed to save form schema.');
   }
 
-  // Recalculate identity anchor columns on all submissions for this form
-  if (savedId) {
-    const fields = Array.isArray(payload.schema?.fields) ? payload.schema.fields : [];
-    const nameField = fields.find((f: any) => f.is_identity_name);
-    const phoneField = fields.find((f: any) => f.is_identity_phone);
-
-    const { data: existingSubmissions, error: subFetchError } = await supabase
-      .from('submissions')
-      .select('id, response')
-      .eq('form_id', savedId);
-
-    if (!subFetchError && existingSubmissions && existingSubmissions.length > 0) {
-      for (const row of existingSubmissions) {
-        const resp = (row.response || {}) as Record<string, any>;
-        const newName = nameField?.dataKey ? canonicalizeApplicantName(resp[nameField.dataKey]) : null;
-        const newPhone = phoneField?.dataKey ? canonicalizePhoneSuffix(resp[phoneField.dataKey]) : null;
-
-        await (supabase.from('submissions') as any)
-          .update({
-            applicant_name: newName || null,
-            applicant_phone_suffix: newPhone || null,
-          })
-          .eq('id', row.id);
-      }
-    }
-  }
-
   // Revalidate admin views and public edge caches
   revalidatePath('/admin/forms');
-  revalidatePath(`/admin/forms/${savedId}/submissions`);
+  if (moduleScope === 'lodge') {
+    revalidatePath('/admin/lodge');
+  } else {
+    revalidatePath(`/admin/forms/${savedId}/submissions`);
+  }
   revalidatePath('/admin/logs');
   revalidatePath(`/[locale]/form/${cleanPayload.slug}`, 'page');
   revalidatePath(`/zh/form/${cleanPayload.slug}`);

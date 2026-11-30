@@ -1,5 +1,6 @@
 'use server';
 
+import { canAssignRole, Role } from '@/lib/permissions';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { requirePermission } from '@/lib/auth-guards';
@@ -46,7 +47,7 @@ export async function inviteTeamMember(
   displayNameArg?: string,
   rolesArg?: string[]
 ) {
-  await requirePermission('team:manage_workers');
+  const { profile: actorProfile } = await requirePermission('team:manage_workers');
 
   let email = '';
   let displayName = '';
@@ -60,6 +61,13 @@ export async function inviteTeamMember(
     email = emailOrData;
     displayName = displayNameArg || '';
     roles = rolesArg || [];
+  }
+
+  const actorRoles = (actorProfile.roles || []) as string[];
+  for (const role of roles) {
+    if (!canAssignRole(actorRoles, role as Role)) {
+      throw new Error(`Forbidden: You do not have authority to assign role "${role}".`);
+    }
   }
   
   const supabaseAdmin = getSupabaseAdmin();
@@ -158,14 +166,41 @@ export async function completePasswordSetup(
  * Updates roles for an existing worker.
  */
 export async function updateTeamMemberRoles(targetUserId: string, newRoles: string[]) {
-  await requirePermission('team:manage_workers');
-  const supabase = await createClient();
+  const { user, profile: actorProfile } = await requirePermission('team:manage_workers');
 
-  const { data: { user } } = await supabase.auth.getUser();
-  if (user && user.id === targetUserId) {
+  if (user.id === targetUserId) {
     throw new Error('Self-modification of roles is strictly prohibited.');
   }
 
+  const supabaseAdmin = getSupabaseAdmin();
+  const { data: targetMember, error: fetchErr } = await supabaseAdmin
+    .from('team_members')
+    .select('roles')
+    .eq('id', targetUserId)
+    .single();
+
+  if (fetchErr || !targetMember) {
+    throw new Error('Target team member not found.');
+  }
+
+  const prevRoles = (targetMember.roles || []) as string[];
+  if (prevRoles.includes('super_admin')) {
+    throw new Error('Forbidden: Super Admin roles cannot be modified.');
+  }
+
+  const actorRoles = (actorProfile.roles || []) as string[];
+  const changedRoles = [
+    ...newRoles.filter((r) => !prevRoles.includes(r)),
+    ...prevRoles.filter((r) => !newRoles.includes(r)),
+  ];
+
+  for (const role of changedRoles) {
+    if (!canAssignRole(actorRoles, role as Role)) {
+      throw new Error(`Forbidden: You do not have authority to modify role "${role}".`);
+    }
+  }
+
+  const supabase = await createClient();
   const { error } = await supabase
     .from('team_members')
     .update({ roles: newRoles, updated_at: new Date().toISOString() })

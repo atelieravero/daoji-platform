@@ -571,6 +571,8 @@ export type Database = {
           event_id: string | null
           id: string
           is_followup: boolean
+          lodge_config: Json
+          module_scope: string
           schema: Json
           slug: string | null
           status: string
@@ -583,6 +585,8 @@ export type Database = {
           event_id?: string | null
           id?: string
           is_followup?: boolean
+          lodge_config?: Json
+          module_scope?: string
           schema?: Json
           slug?: string | null
           status?: string
@@ -595,6 +599,8 @@ export type Database = {
           event_id?: string | null
           id?: string
           is_followup?: boolean
+          lodge_config?: Json
+          module_scope?: string
           schema?: Json
           slug?: string | null
           status?: string

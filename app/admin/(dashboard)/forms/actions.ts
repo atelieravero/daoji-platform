@@ -1,8 +1,9 @@
+// app/admin/(dashboard)/forms/actions.ts
 'use server';
 
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
-import { requirePermission } from '@/lib/auth-guards';
+import { requirePermission, resolveFormModuleScope } from '@/lib/auth-guards';
 import { revalidatePath } from 'next/cache';
 
 const getSupabaseAdmin = () => createAdminClient(
@@ -11,22 +12,24 @@ const getSupabaseAdmin = () => createAdminClient(
 );
 
 /**
- * Fetches all forms with linked event details, submission counts, and unprocessed flags.
+ * Fetches general-scope forms with linked event details, submission counts, and unprocessed flags.
+ * Strictly excludes module_scope = 'lodge'.
  */
 export async function getForms() {
   await requirePermission('submissions:view_test');
-  const supabase = getSupabaseAdmin(); 
+  const supabase = getSupabaseAdmin();
 
   const { data, error } = await supabase
     .from('forms')
     .select('*, events:events!forms_event_id_fkey(id, title_zh, title_en, code, short_id, status), submissions(is_test, is_processed)')
+    .eq('module_scope', 'general')
     .order('created_at', { ascending: false });
 
-  // Fallback query if FK relationship cache is still refreshing
   if (error) {
     const { data: fallbackForms, error: fallbackError } = await supabase
       .from('forms')
       .select('*, submissions(is_test, is_processed)')
+      .eq('module_scope', 'general')
       .order('created_at', { ascending: false });
 
     if (fallbackError) throw new Error(fallbackError.message);
@@ -49,11 +52,10 @@ export async function getForms() {
       const subs = form.submissions || [];
       const testCount = subs.filter((s: any) => s.is_test).length;
       const realCount = subs.filter((s: any) => !s.is_test).length;
-      
       const unprocessedRealCount = subs.filter((s: any) => !s.is_test && !s.is_processed).length;
       const unprocessedTotalCount = subs.filter((s: any) => !s.is_processed).length;
       const hasUnprocessed = realCount > 0 ? unprocessedRealCount > 0 : unprocessedTotalCount > 0;
-      
+
       return {
         ...form,
         events: form.event_id ? eventsMap[form.event_id] || null : null,
@@ -64,12 +66,11 @@ export async function getForms() {
       };
     });
   }
-  
+
   return (data || []).map((form: any) => {
     const subs = form.submissions || [];
     const testCount = subs.filter((s: any) => s.is_test).length;
     const realCount = subs.filter((s: any) => !s.is_test).length;
-    
     const unprocessedRealCount = subs.filter((s: any) => !s.is_test && !s.is_processed).length;
     const unprocessedTotalCount = subs.filter((s: any) => !s.is_processed).length;
     const hasUnprocessed = realCount > 0 ? unprocessedRealCount > 0 : unprocessedTotalCount > 0;
@@ -84,11 +85,17 @@ export async function getForms() {
   });
 }
 
-/**
- * Deletes a draft form with no submissions.
- */
+async function assertGeneralFormOnly(formId: string) {
+  const scope = await resolveFormModuleScope(formId);
+  if (!scope) throw new Error('Form not found.');
+  if (scope === 'lodge') {
+    throw new Error('Forbidden: Lodge forms are isolated and must be managed inside /admin/lodge.');
+  }
+}
+
 export async function deleteForm(id: string) {
   await requirePermission('forms:delete');
+  await assertGeneralFormOnly(id);
   const supabase = await createClient();
 
   const { data: form, error: fetchError } = await supabase
@@ -118,25 +125,23 @@ export async function deleteForm(id: string) {
     .eq('id', id);
 
   if (deleteError) throw new Error('Failed to delete form from database.');
-  
+
   revalidatePath('/admin/forms');
   revalidatePath('/admin/logs');
 }
 
-/**
- * Updates status (draft | open | closed).
- */
 export async function updateFormStatus(id: string, newStatus: string) {
   await requirePermission('forms:update_status');
+  await assertGeneralFormOnly(id);
   const supabase = await createClient();
-  
+
   const { error: updateError } = await supabase
     .from('forms')
     .update({ status: newStatus })
     .eq('id', id);
 
   if (updateError) throw new Error('Failed to update form status.');
-  
+
   revalidatePath('/admin/forms');
   revalidatePath('/admin/events');
   revalidatePath('/admin/logs');
@@ -145,11 +150,9 @@ export async function updateFormStatus(id: string, newStatus: string) {
   revalidatePath('/en/events');
 }
 
-/**
- * Duplicates a form.
- */
 export async function duplicateForm(id: string) {
   await requirePermission('forms:create');
+  await assertGeneralFormOnly(id);
   const supabase = await createClient();
 
   const { data: original, error: fetchError } = await supabase
@@ -160,14 +163,13 @@ export async function duplicateForm(id: string) {
 
   if (fetchError || !original) throw new Error('Form not found for duplication.');
 
-  const originalSchema = (
+  const originalSchema =
     original.schema && typeof original.schema === 'object' && !Array.isArray(original.schema)
       ? (original.schema as Record<string, any>)
-      : {}
-  );
+      : {};
 
-  const uniqueSlug = original.slug 
-    ? `${original.slug}-copy-${Date.now().toString().slice(-4)}` 
+  const uniqueSlug = original.slug
+    ? `${original.slug}-copy-${Date.now().toString().slice(-4)}`
     : `form-${Date.now()}`;
 
   const duplicatedPayload = {
@@ -175,12 +177,13 @@ export async function duplicateForm(id: string) {
     slug: uniqueSlug,
     title: `${original.title} (Copy)`,
     is_followup: original.is_followup,
-    status: 'draft', 
+    module_scope: 'general',
+    status: 'draft',
     schema: {
       ...originalSchema,
       titleEn: originalSchema.titleEn ? `${originalSchema.titleEn} (Copy)` : '',
       titleZh: originalSchema.titleZh ? `${originalSchema.titleZh} (複製)` : '',
-    }
+    },
   };
 
   const { data: inserted, error: insertError } = await supabase
