@@ -2,14 +2,15 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { X, UploadCloud, Search, Loader2, AlertCircle, ImageIcon } from 'lucide-react';
-import { 
-  listAssetsAction, 
-  getAssetPresignedUploadUrlAction, 
-  registerAssetAction, 
-  AssetRecord, 
-  AssetCategory 
+import {
+  listAssetsAction,
+  getAssetPresignedUploadUrlAction,
+  registerAssetAction,
+  AssetRecord,
+  AssetCategory,
 } from '@/app/admin/(dashboard)/assets/actions';
 import AssetCard from '@/components/admin/assets/AssetCard';
+import { usePreventWindowDrop } from '@/hooks/usePreventWindowDrop';
 
 interface MediaPickerProps {
   isOpen: boolean;
@@ -26,6 +27,8 @@ export default function MediaPicker({
   allowedCategory = 'all',
   title = 'Select Media Asset',
 }: MediaPickerProps) {
+  usePreventWindowDrop(isOpen);
+
   const [activeTab, setActiveTab] = useState<'browse' | 'upload'>('browse');
   const [category, setCategory] = useState<AssetCategory>(allowedCategory);
   const [search, setSearch] = useState('');
@@ -33,11 +36,16 @@ export default function MediaPicker({
   const [selectedAsset, setSelectedAsset] = useState<AssetRecord | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [altTextZh, setAltTextZh] = useState('');
   const [altTextEn, setAltTextEn] = useState('');
+
+  useEffect(() => {
+    setCategory(allowedCategory);
+  }, [allowedCategory]);
 
   const fetchAssets = useCallback(async () => {
     setIsLoading(true);
@@ -56,20 +64,23 @@ export default function MediaPicker({
       fetchAssets();
       setSelectedAsset(null);
       setUploadError(null);
+      setIsDragging(false);
     }
   }, [isOpen, fetchAssets]);
 
   if (!isOpen) return null;
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+  const uploadSingleFile = async (file: File) => {
     setIsUploading(true);
     setUploadError(null);
 
     try {
-      const { uploadUrl, s3Key, fileUrl, error: presignError } = await getAssetPresignedUploadUrlAction({
+      const {
+        uploadUrl,
+        s3Key,
+        fileUrl,
+        error: presignError,
+      } = await getAssetPresignedUploadUrlAction({
         fileName: file.name,
         fileType: file.type || 'application/octet-stream',
         fileSize: file.size,
@@ -85,7 +96,9 @@ export default function MediaPicker({
         headers: { 'Content-Type': file.type || 'application/octet-stream' },
       });
 
-      if (!uploadRes.ok) throw new Error(`Upload failed with status ${uploadRes.status}`);
+      if (!uploadRes.ok) {
+        throw new Error(`Upload failed with status ${uploadRes.status}`);
+      }
 
       const regRes = await registerAssetAction({
         fileUrl,
@@ -97,7 +110,9 @@ export default function MediaPicker({
         altTextEn: altTextEn || null,
       });
 
-      if (!regRes.success || !regRes.data) throw new Error(regRes.error || 'Failed to register asset.');
+      if (!regRes.success || !regRes.data) {
+        throw new Error(regRes.error || 'Failed to register asset.');
+      }
 
       setSelectedAsset(regRes.data);
       setAltTextZh('');
@@ -113,15 +128,48 @@ export default function MediaPicker({
     }
   };
 
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) await uploadSingleFile(file);
+  };
+
+  const handleDragEnter = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isUploading) setIsDragging(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isUploading) setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (isUploading) return;
+    const file = e.dataTransfer?.files?.[0];
+    if (file) await uploadSingleFile(file);
+  };
+
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-black/50 backdrop-blur-xs flex justify-end animate-in fade-in duration-200">
       <div className="w-full max-w-2xl bg-white h-full shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-300">
-        
         {/* HEADER */}
         <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between shrink-0 bg-white">
           <div>
             <h2 className="text-base font-bold text-gray-900">{title}</h2>
-            <p className="text-xs text-gray-500">Choose from existing media or upload new files.</p>
+            <p className="text-xs text-gray-500">
+              Choose from existing media or upload new files.
+            </p>
           </div>
           <button
             type="button"
@@ -175,18 +223,22 @@ export default function MediaPicker({
 
               {allowedCategory === 'all' && (
                 <div className="flex bg-gray-100 p-0.5 rounded-lg text-xs font-medium text-gray-600">
-                  {(['all', 'image', 'document', 'audio'] as AssetCategory[]).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setCategory(cat)}
-                      className={`px-2.5 py-1 rounded-md capitalize transition-colors cursor-pointer ${
-                        category === cat ? 'bg-white text-gray-900 shadow-xs font-bold' : 'hover:text-gray-900'
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  ))}
+                  {(['all', 'image', 'document', 'audio'] as AssetCategory[]).map(
+                    (cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setCategory(cat)}
+                        className={`px-2.5 py-1 rounded-md capitalize transition-colors cursor-pointer ${
+                          category === cat
+                            ? 'bg-white text-gray-900 shadow-xs font-bold'
+                            : 'hover:text-gray-900'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    )
+                  )}
                 </div>
               )}
             </div>
@@ -200,8 +252,12 @@ export default function MediaPicker({
               ) : assets.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center p-8 border-2 border-dashed border-gray-200 rounded-xl">
                   <ImageIcon className="w-10 h-10 text-gray-300 mb-2" />
-                  <p className="text-sm font-semibold text-gray-700">No media found</p>
-                  <p className="text-xs text-gray-400 mt-1">Try another search or upload a new file.</p>
+                  <p className="text-sm font-semibold text-gray-700">
+                    No media found
+                  </p>
+                  <p className="text-xs text-gray-400 mt-1">
+                    Try another search or upload a new file.
+                  </p>
                 </div>
               ) : (
                 <div className="grid grid-cols-3 gap-3">
@@ -229,14 +285,26 @@ export default function MediaPicker({
               </div>
             )}
 
-            <label className="border-2 border-dashed border-gray-300 rounded-2xl p-8 flex flex-col items-center justify-center text-center hover:border-indigo-500 hover:bg-indigo-50/30 cursor-pointer transition-all group">
+            <label
+              onDragEnter={handleDragEnter}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              className={`border-2 border-dashed rounded-2xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all group ${
+                isDragging
+                  ? 'border-indigo-500 bg-indigo-50/70'
+                  : 'border-gray-300 hover:border-indigo-500 hover:bg-indigo-50/30'
+              }`}
+            >
               {isUploading ? (
                 <Loader2 className="w-10 h-10 animate-spin text-indigo-600 mb-3" />
               ) : (
                 <UploadCloud className="w-10 h-10 text-gray-400 group-hover:text-indigo-600 mb-3 transition-colors" />
               )}
               <span className="text-sm font-bold text-gray-900">
-                {isUploading ? 'Uploading to Media Pool...' : 'Click to browse or drop file here'}
+                {isUploading
+                  ? 'Uploading to Media Pool...'
+                  : 'Click to browse or drop file here'}
               </span>
               <span className="text-xs text-gray-400 mt-1">
                 Images, Audio, or PDFs up to 100MB
@@ -285,7 +353,9 @@ export default function MediaPicker({
         {/* FOOTER */}
         <div className="px-6 py-4 border-t border-gray-200 flex items-center justify-between bg-gray-50 shrink-0">
           <div className="text-xs text-gray-500 truncate max-w-xs">
-            {selectedAsset ? `Selected: ${selectedAsset.file_name}` : 'No asset selected'}
+            {selectedAsset
+              ? `Selected: ${selectedAsset.file_name}`
+              : 'No asset selected'}
           </div>
           <div className="flex gap-2">
             <button
@@ -310,7 +380,6 @@ export default function MediaPicker({
             </button>
           </div>
         </div>
-
       </div>
     </div>
   );

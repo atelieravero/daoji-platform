@@ -17,6 +17,12 @@ import {
   BookOpen,
   Layout,
   Headphones,
+  PlayCircle,
+  Download,
+  Loader2,
+  Copy,
+  Check,
+  Clock,
 } from 'lucide-react';
 import MediaPicker from '@/components/admin/MediaPicker';
 import { FormInput, FormToggle } from '@/components/ui/FormControls';
@@ -25,13 +31,21 @@ import { DEFAULT_TIMEZONE } from '@/lib/timezones';
 import { toDateTimeLocalString, fromDateTimeLocalToUTC } from '@/lib/date';
 import {
   saveContentPageAction,
+  importWeChatUrlAction,
   ContentPageRecord,
   ContentType,
   ContentStatus,
   ContentPermissions,
   AttachedEventSummary,
+  AttachedResourceSummary,
+  ArticleResourceRelation,
 } from '../actions';
-import { getContentCanonicalPath, getContentPathPrefix, isReservedSlug } from '@/lib/slug';
+import {
+  getContentCanonicalPath,
+  getContentPathPrefix,
+  isReservedSlug,
+} from '@/lib/slug';
+import { formatSeconds, parseTimestampToSeconds } from '@/lib/media-utils';
 
 import EditorLayout from '@/components/admin/editor/EditorLayout';
 import EditorHeader from '@/components/admin/editor/EditorHeader';
@@ -39,12 +53,18 @@ import CoverBannerPicker from '@/components/admin/editor/CoverBannerPicker';
 import UrlSlugInspector from '@/components/admin/editor/UrlSlugInspector';
 import BilingualCanvas from '@/components/admin/editor/BilingualCanvas';
 import EventPickerModal from '@/components/admin/forms/EventPickerModal';
+import ResourcePickerModal from '@/components/admin/content/ResourcePickerModal';
 
 export interface ContentPageEditorProps {
   initialItem?: Partial<ContentPageRecord>;
   initialEvents?: AttachedEventSummary[];
+  initialResources?: AttachedResourceSummary[];
   isNew?: boolean;
   permissions?: ContentPermissions;
+}
+
+interface EditableLinkedResource extends AttachedResourceSummary {
+  startInput: string;
 }
 
 const TYPE_OPTIONS: {
@@ -88,6 +108,7 @@ const TYPE_OPTIONS: {
 export default function ContentPageEditor({
   initialItem,
   initialEvents = [],
+  initialResources = [],
   isNew = false,
   permissions = {
     canView: true,
@@ -156,15 +177,42 @@ export default function ContentPageEditor({
   const [isMediaPickerOpen, setIsMediaPickerOpen] = useState(false);
 
   // Attached Events (event_articles — News only)
-  const [linkedEvents, setLinkedEvents] = useState<AttachedEventSummary[]>(initialEvents);
+  const [linkedEvents, setLinkedEvents] =
+    useState<AttachedEventSummary[]>(initialEvents);
   const [showEventPicker, setShowEventPicker] = useState(false);
 
-  const activeTypeOption = TYPE_OPTIONS.find((opt) => opt.value === type) || TYPE_OPTIONS[0];
+  // Attached Recordings (article_resources — Teaching only)
+  const [linkedResources, setLinkedResources] = useState<EditableLinkedResource[]>(
+    () =>
+      initialResources.map((r) => ({
+        ...r,
+        startInput:
+          r.start_seconds && r.start_seconds > 0
+            ? formatSeconds(r.start_seconds)
+            : '',
+      }))
+  );
+  const [showResourcePicker, setShowResourcePicker] = useState(false);
+
+  // Inline {{play|MM:SS}} Token Helper
+  const [playHelperTarget, setPlayHelperTarget] = useState<string>('all');
+  const [playHelperTime, setPlayHelperTime] = useState<string>('');
+  const [copiedToken, setCopiedToken] = useState(false);
+
+  // WeChat URL Importer
+  const [wechatUrl, setWechatUrl] = useState('');
+  const [isImportingWeChat, setIsImportingWeChat] = useState(false);
+  const [wechatNote, setWechatNote] = useState<string | null>(null);
+
+  const activeTypeOption =
+    TYPE_OPTIONS.find((opt) => opt.value === type) || TYPE_OPTIONS[0];
 
   const handleStatusChange = (nextStatus: ContentStatus) => {
     setStatus(nextStatus);
     if (nextStatus === 'published' && !publishedAt) {
-      setPublishedAt(toDateTimeLocalString(new Date().toISOString(), DEFAULT_TIMEZONE));
+      setPublishedAt(
+        toDateTimeLocalString(new Date().toISOString(), DEFAULT_TIMEZONE)
+      );
     }
   };
 
@@ -185,6 +233,81 @@ export default function ContentPageEditor({
     setLinkedEvents(next);
   };
 
+  const moveLinkedResource = (index: number, direction: 'up' | 'down') => {
+    if (isReadOnly) return;
+    if (direction === 'up' && index === 0) return;
+    if (direction === 'down' && index === linkedResources.length - 1) return;
+    const next = [...linkedResources];
+    const targetIdx = direction === 'up' ? index - 1 : index + 1;
+    [next[index], next[targetIdx]] = [next[targetIdx], next[index]];
+    setLinkedResources(next);
+  };
+
+  const buildPlayToken = () => {
+    const base =
+      playHelperTarget === 'all' ? 'play' : `play:${playHelperTarget}`;
+    const trimmedTime = playHelperTime.trim();
+    if (!trimmedTime) return `{{${base}}}`;
+    return `{{${base}|${trimmedTime}}}`;
+  };
+
+  const handleCopyPlayToken = () => {
+    const token = buildPlayToken();
+    navigator.clipboard.writeText(token);
+    setCopiedToken(true);
+    setTimeout(() => setCopiedToken(false), 1800);
+  };
+
+  const handleAppendPlayToken = () => {
+    if (isReadOnly) return;
+    const token = buildPlayToken();
+    setBodyZh((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${token}\n` : `${token}\n`));
+  };
+
+  const handleWeChatImport = async () => {
+    if (isReadOnly || !wechatUrl.trim()) return;
+    if (
+      bodyZh.trim() &&
+      !confirm('Replace the current Chinese title and Markdown body with the imported WeChat article?')
+    ) {
+      return;
+    }
+
+    setIsImportingWeChat(true);
+    setErrorMessage(null);
+    setWechatNote(null);
+
+    try {
+      const res = await importWeChatUrlAction(wechatUrl.trim());
+      if (!res.success || !res.data) {
+        setErrorMessage(res.error || 'Failed to import WeChat article.');
+        return;
+      }
+
+      setType('teaching');
+      setTitleZh(res.data.titleZh);
+      setBodyZh(res.data.bodyZh);
+      if (res.data.publishedAt && !publishedAt) {
+        setPublishedAt(
+          toDateTimeLocalString(res.data.publishedAt, DEFAULT_TIMEZONE)
+        );
+      }
+
+      const hintsText = res.data.embeddedAudioHints.length
+        ? ` Audio hints: ${res.data.embeddedAudioHints.join(', ')}`
+        : '';
+      const footerText = res.data.footerStrippedAt
+        ? `Footer stripped at "${res.data.footerStrippedAt}".`
+        : 'No standard footer matched — spot-check the bottom of the body.';
+      setWechatNote(`Imported cleanly. ${footerText}${hintsText}`);
+      setWechatUrl('');
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Unexpected error during WeChat import.');
+    } finally {
+      setIsImportingWeChat(false);
+    }
+  };
+
   const handleSave = async () => {
     if (isReadOnly) return;
 
@@ -200,14 +323,40 @@ export default function ContentPageEditor({
       return;
     }
 
+    // Validate start_seconds inputs before saving
+    const serializedResources =
+      type === 'teaching'
+        ? linkedResources.map((r) => {
+            const raw = r.startInput.trim();
+            if (!raw) {
+              return {
+                resource_id: r.id,
+                relation_type: r.relation_type,
+                start_seconds: null,
+              };
+            }
+            const sec = parseTimestampToSeconds(raw);
+            if (sec === null) {
+              throw new Error(
+                `Invalid start time "${raw}" on "${r.title_zh}". Use MM:SS or HH:MM:SS.`
+              );
+            }
+            return {
+              resource_id: r.id,
+              relation_type: r.relation_type,
+              start_seconds: sec,
+            };
+          })
+        : [];
+
     setIsSaving(true);
     setErrorMessage(null);
 
     const formattedPublishedAt = publishedAt
       ? fromDateTimeLocalToUTC(publishedAt, DEFAULT_TIMEZONE)
       : status === 'published'
-      ? new Date().toISOString()
-      : null;
+        ? new Date().toISOString()
+        : null;
 
     const payload: Partial<ContentPageRecord> = {
       ...(itemId ? { id: itemId } : {}),
@@ -230,7 +379,11 @@ export default function ContentPageEditor({
     const linkedEventIds = type === 'news' ? linkedEvents.map((e) => e.id) : [];
 
     try {
-      const res = await saveContentPageAction(payload, linkedEventIds);
+      const res = await saveContentPageAction(
+        payload,
+        linkedEventIds,
+        serializedResources
+      );
       if (res.success && res.data) {
         if (!itemId) {
           setItemId(res.data.id);
@@ -259,7 +412,11 @@ export default function ContentPageEditor({
 
   const identifier = slug || shortId;
   const previewUrl = identifier
-    ? getContentCanonicalPath('zh', { type, slug: slug || null, short_id: shortId || '' })
+    ? getContentCanonicalPath('zh', {
+        type,
+        slug: slug || null,
+        short_id: shortId || '',
+      })
     : undefined;
 
   return (
@@ -275,17 +432,23 @@ export default function ContentPageEditor({
             isSplitView={isSplitView}
             onToggleSplitView={setIsSplitView}
             previewUrl={previewUrl}
-            onSave={handleSave}
+            onSave={() => {
+              try {
+                handleSave();
+              } catch (err: any) {
+                setErrorMessage(err.message);
+              }
+            }}
             disabled={isReadOnly}
             isSaving={isSaving}
             saveLabel={
               isReadOnly
                 ? 'View Only'
                 : isSaving
-                ? 'Saving...'
-                : justSaved
-                ? 'Saved!'
-                : 'Save Changes'
+                  ? 'Saving...'
+                  : justSaved
+                    ? 'Saved!'
+                    : 'Save Changes'
             }
           />
         }
@@ -296,7 +459,8 @@ export default function ContentPageEditor({
                 <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
                 <div className="text-xs leading-relaxed">
                   <span className="font-bold block">Read-Only Mode</span>
-                  You have view-only access to this content item. Editing requires the Content Editor or Event Coordinator role.
+                  You have view-only access to this content item. Editing requires
+                  the Content Editor or Event Coordinator role.
                 </div>
               </div>
             )}
@@ -344,7 +508,9 @@ export default function ContentPageEditor({
                 <select
                   value={status}
                   disabled={isReadOnly || !permissions.canPublish}
-                  onChange={(e) => handleStatusChange(e.target.value as ContentStatus)}
+                  onChange={(e) =>
+                    handleStatusChange(e.target.value as ContentStatus)
+                  }
                   className="text-xs font-semibold rounded-lg px-2.5 py-1.5 bg-white text-gray-950 border border-gray-300 shadow-xs focus:ring-2 focus:ring-indigo-500 disabled:bg-gray-100 disabled:text-gray-500"
                 >
                   <option value="draft">Draft</option>
@@ -409,7 +575,49 @@ export default function ContentPageEditor({
 
               <hr className="border-gray-100" />
 
-              {/* 2. COVER BANNER (1.91:1 WITH MASTER RETENTION) */}
+              {/* 2. WECHAT ARTICLE IMPORTER (TEACHING OR NEW) */}
+              {!isReadOnly && (type === 'teaching' || isNew) && (
+                <>
+                  <div className="space-y-2.5 p-4 rounded-xl bg-indigo-50/40 border border-indigo-200/70">
+                    <div className="flex items-center gap-2 text-xs font-bold text-indigo-950">
+                      <Download className="w-4 h-4 text-indigo-600 shrink-0" />
+                      <span>Import from WeChat URL</span>
+                    </div>
+                    <p className="text-[11px] text-gray-600 leading-relaxed">
+                      Fetches HTML, strips promo/images/footer into pure Markdown, and converts via <code className="font-mono">s2hk-glossary.json</code>.
+                    </p>
+                    <div className="flex gap-2">
+                      <input
+                        type="url"
+                        value={wechatUrl}
+                        onChange={(e) => setWechatUrl(e.target.value)}
+                        placeholder="https://mp.weixin.qq.com/s/..."
+                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-xs text-gray-900"
+                      />
+                      <button
+                        type="button"
+                        disabled={isImportingWeChat || !wechatUrl.trim()}
+                        onClick={handleWeChatImport}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 cursor-pointer shrink-0"
+                      >
+                        {isImportingWeChat && (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        )}
+                        <span>Import</span>
+                      </button>
+                    </div>
+                    {wechatNote && (
+                      <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-2">
+                        {wechatNote}
+                      </p>
+                    )}
+                  </div>
+
+                  <hr className="border-gray-100" />
+                </>
+              )}
+
+              {/* 3. COVER BANNER (1.91:1 WITH MASTER RETENTION) */}
               <CoverBannerPicker
                 label="Cover Banner Image"
                 bannerUrl={coverAssetUrl}
@@ -430,7 +638,7 @@ export default function ContentPageEditor({
 
               <hr className="border-gray-100" />
 
-              {/* 3A. RELATED EVENTS (NEWS ONLY) */}
+              {/* 4A. RELATED EVENTS (NEWS ONLY) */}
               {type === 'news' && (
                 <>
                   <div className="space-y-3">
@@ -440,7 +648,8 @@ export default function ContentPageEditor({
                           Related Events
                         </h3>
                         <p className="text-[11px] text-gray-500 mt-0.5">
-                          Surfaces this news item on the event page and displays the event card alongside this article.
+                          Surfaces this news item on the event page and displays the
+                          event card alongside this article.
                         </p>
                       </div>
                       {!isReadOnly && (
@@ -538,24 +747,223 @@ export default function ContentPageEditor({
                 </>
               )}
 
-              {/* 3B. DHAMMA LIBRARY NOTICE (TEACHING ONLY) */}
+              {/* 4B. SOURCE RECORDINGS & INLINE {{play|MM:SS}} HELPER (TEACHING ONLY) */}
               {type === 'teaching' && (
                 <>
-                  <div className="p-4 bg-emerald-50/60 border border-emerald-200/70 rounded-xl space-y-1.5">
-                    <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
-                      <Headphones className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>Dhamma Library & Source Recordings</span>
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wider">
+                          Source Recordings
+                        </h3>
+                        <p className="text-[11px] text-gray-500 mt-0.5">
+                          Pair R2 audio & YouTube recordings (<code className="font-mono">article_resources</code>) with optional start offset.
+                        </p>
+                      </div>
+                      {!isReadOnly && (
+                        <button
+                          type="button"
+                          onClick={() => setShowResourcePicker(true)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Attach</span>
+                        </button>
+                      )}
                     </div>
-                    <p className="text-[11px] text-emerald-800/80 leading-relaxed">
-                      Teaching articles surface exclusively in <code className="font-mono">/resources</code> and <code className="font-mono">/teaching/...</code> (never in <code className="font-mono">/news</code>). Source audio/video pairings (<code className="font-mono">article_resources</code>) and reading series (<code className="font-mono">collections</code>) attach directly to this record.
-                    </p>
+
+                    {linkedResources.length === 0 ? (
+                      <div className="p-4 bg-gray-50 rounded-xl border border-dashed border-gray-200 text-center text-xs text-gray-400">
+                        No source recordings attached to this teaching yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {linkedResources.map((res, idx) => {
+                          const isVideo = res.source_type === 'youtube';
+                          return (
+                            <div
+                              key={res.id}
+                              className="p-3 bg-indigo-50/40 rounded-xl border border-indigo-200/70 space-y-2.5"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-start gap-2 min-w-0">
+                                  {isVideo ? (
+                                    <PlayCircle className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                                  ) : (
+                                    <Headphones className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                  )}
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-gray-900 line-clamp-2">
+                                      {res.title_zh}
+                                    </p>
+                                    <p className="text-[10px] font-mono text-gray-500">
+                                      {res.short_id}
+                                      {res.duration_seconds
+                                        ? ` · ${formatSeconds(res.duration_seconds)}`
+                                        : ''}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                {!isReadOnly && (
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    {linkedResources.length > 1 && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          disabled={idx === 0}
+                                          onClick={() =>
+                                            moveLinkedResource(idx, 'up')
+                                          }
+                                          className="p-1 text-gray-400 hover:text-gray-700 disabled:opacity-30 cursor-pointer"
+                                        >
+                                          <ArrowUp className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={
+                                            idx === linkedResources.length - 1
+                                          }
+                                          onClick={() =>
+                                            moveLinkedResource(idx, 'down')
+                                          }
+                                          className="p-1 text-gray-400 hover:text-gray-700 disabled:opacity-30 cursor-pointer"
+                                        >
+                                          <ArrowDown className="w-3.5 h-3.5" />
+                                        </button>
+                                      </>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setLinkedResources((prev) =>
+                                          prev.filter((r) => r.id !== res.id)
+                                        )
+                                      }
+                                      className="p-1 text-gray-400 hover:text-red-600 cursor-pointer"
+                                    >
+                                      <X className="w-4 h-4" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <select
+                                  disabled={isReadOnly}
+                                  value={res.relation_type}
+                                  onChange={(e) =>
+                                    setLinkedResources((prev) =>
+                                      prev.map((item) =>
+                                        item.id === res.id
+                                          ? {
+                                              ...item,
+                                              relation_type: e.target
+                                                .value as ArticleResourceRelation,
+                                            }
+                                          : item
+                                      )
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded-lg border border-gray-300 bg-white text-[11px] font-semibold text-gray-800 disabled:bg-gray-100"
+                                >
+                                  <option value="source_audio">Source Audio</option>
+                                  <option value="source_video">Source Video</option>
+                                  <option value="related">Related</option>
+                                </select>
+
+                                <div className="relative">
+                                  <Clock className="w-3 h-3 text-gray-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                                  <input
+                                    type="text"
+                                    disabled={isReadOnly}
+                                    value={res.startInput}
+                                    onChange={(e) =>
+                                      setLinkedResources((prev) =>
+                                        prev.map((item) =>
+                                          item.id === res.id
+                                            ? { ...item, startInput: e.target.value }
+                                            : item
+                                        )
+                                      )
+                                    }
+                                    placeholder="Start MM:SS"
+                                    className="w-full pl-6 pr-2 py-1 rounded-lg border border-gray-300 bg-white text-[11px] font-mono text-gray-900 disabled:bg-gray-100"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Inline {{play|MM:SS}} Helper */}
+                    {linkedResources.length > 0 && (
+                      <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2.5">
+                        <div className="text-[11px] font-bold text-gray-700 uppercase tracking-wider">
+                          Inline Timestamp Token Helper
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <select
+                            value={playHelperTarget}
+                            onChange={(e) => setPlayHelperTarget(e.target.value)}
+                            className="px-2 py-1.5 rounded-lg border border-gray-300 bg-white text-[11px] text-gray-800"
+                          >
+                            <option value="all">Audio + Video</option>
+                            <option value="audio">Audio Only</option>
+                            <option value="video">Video Only</option>
+                            {linkedResources.map((r) => (
+                              <option key={r.id} value={r.short_id}>
+                                {r.short_id} ({r.source_type === 'youtube' ? 'YT' : 'MP3'})
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            value={playHelperTime}
+                            onChange={(e) => setPlayHelperTime(e.target.value)}
+                            placeholder="10:24 (blank = 0:00)"
+                            className="px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-[11px] font-mono text-gray-900"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <code className="px-2 py-1 rounded bg-white border border-gray-200 text-[11px] font-mono text-indigo-700 truncate">
+                            {buildPlayToken()}
+                          </code>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={handleCopyPlayToken}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 text-[11px] font-semibold text-gray-700 cursor-pointer"
+                            >
+                              {copiedToken ? (
+                                <Check className="w-3 h-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              <span>{copiedToken ? 'Copied' : 'Copy'}</span>
+                            </button>
+                            {!isReadOnly && (
+                              <button
+                                type="button"
+                                onClick={handleAppendPlayToken}
+                                className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-[11px] font-semibold text-white cursor-pointer"
+                              >
+                                Append
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <hr className="border-gray-100" />
                 </>
               )}
 
-              {/* 4. URL SLUG, PINNING & STANDALONE PRESENTATION */}
+              {/* 5. URL SLUG, PINNING & STANDALONE PRESENTATION */}
               <div className="space-y-4">
                 <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wider">
                   URL & Presentation
@@ -563,8 +971,12 @@ export default function ContentPageEditor({
 
                 {shortId && (
                   <div className="flex items-center justify-between text-xs bg-gray-50 px-3 py-2 rounded-xl border border-gray-200">
-                    <span className="text-gray-500 font-medium">Immutable Short ID</span>
-                    <code className="font-mono font-bold text-indigo-700">{shortId}</code>
+                    <span className="text-gray-500 font-medium">
+                      Immutable Short ID
+                    </span>
+                    <code className="font-mono font-bold text-indigo-700">
+                      {shortId}
+                    </code>
                   </div>
                 )}
 
@@ -627,6 +1039,30 @@ export default function ContentPageEditor({
                 title_zh: evt.title_zh,
                 title_en: evt.title_en,
                 status: evt.status,
+              },
+            ];
+          });
+        }}
+      />
+
+      {/* SOURCE RECORDINGS PICKER MODAL */}
+      <ResourcePickerModal
+        isOpen={showResourcePicker && !isReadOnly}
+        onClose={() => setShowResourcePicker(false)}
+        selectedResourceIds={linkedResources.map((r) => r.id)}
+        onToggleResource={(res) => {
+          setLinkedResources((prev) => {
+            if (prev.some((r) => r.id === res.id)) {
+              return prev.filter((r) => r.id !== res.id);
+            }
+            return [
+              ...prev,
+              {
+                ...res,
+                relation_type:
+                  res.source_type === 'youtube' ? 'source_video' : 'source_audio',
+                start_seconds: null,
+                startInput: '',
               },
             ];
           });

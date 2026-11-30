@@ -5,9 +5,14 @@ import { createClient } from '@/lib/supabase/server';
 import { hasPermission, Role } from '@/lib/permissions';
 import { revalidatePath } from 'next/cache';
 import { isReservedSlug, sanitizeSlug } from '@/lib/slug';
+import {
+  fetchAndParseWeChatArticle,
+  ParsedWeChatArticle,
+} from '@/lib/wechat-parser';
 
 export type ContentType = 'page' | 'news' | 'teaching';
 export type ContentStatus = 'draft' | 'published' | 'unlisted' | 'archived';
+export type ArticleResourceRelation = 'source_audio' | 'source_video' | 'related';
 
 export interface AttachedEventSummary {
   id: string;
@@ -17,6 +22,26 @@ export interface AttachedEventSummary {
   title_zh: string;
   title_en: string | null;
   status: string;
+}
+
+export interface AttachedResourceSummary {
+  id: string;
+  short_id: string;
+  slug: string | null;
+  source_type: 'asset' | 'youtube' | 'article' | 'external_link';
+  title_zh: string;
+  title_en: string | null;
+  duration_seconds: number | null;
+  recorded_at: string | null;
+  status: string;
+  relation_type: ArticleResourceRelation;
+  start_seconds: number | null;
+}
+
+export interface LinkedResourceInput {
+  resource_id: string;
+  relation_type: ArticleResourceRelation;
+  start_seconds: number | null;
 }
 
 export interface ContentPageRecord {
@@ -47,6 +72,13 @@ export interface ContentPageRecord {
     sort_order: number;
     events: AttachedEventSummary | null;
   }[];
+  article_resources?: {
+    resource_id: string;
+    relation_type: ArticleResourceRelation;
+    start_seconds: number | null;
+    sort_order: number;
+    resource: Omit<AttachedResourceSummary, 'relation_type' | 'start_seconds'> | null;
+  }[];
 }
 
 export interface ContentPermissions {
@@ -59,7 +91,10 @@ export interface ContentPermissions {
 
 async function getAuthenticatedUserAndRoles() {
   const supabase = await createClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
 
   if (authError || !user) {
     return { user: null, roles: [] as Role[], supabase };
@@ -81,7 +116,13 @@ async function getAuthenticatedUserAndRoles() {
 export async function getContentPermissionsAction(): Promise<ContentPermissions> {
   const { user, roles } = await getAuthenticatedUserAndRoles();
   if (!user) {
-    return { canView: false, canCreate: false, canEdit: false, canDelete: false, canPublish: false };
+    return {
+      canView: false,
+      canCreate: false,
+      canEdit: false,
+      canDelete: false,
+      canPublish: false,
+    };
   }
 
   return {
@@ -105,7 +146,13 @@ export async function listContentPagesAction(params?: {
     return { data: [], total: 0, error: 'Permission denied.' };
   }
 
-  const { type = 'all', status = 'all', search = '', offset = 0, limit = 50 } = params || {};
+  const {
+    type = 'all',
+    status = 'all',
+    search = '',
+    offset = 0,
+    limit = 50,
+  } = params || {};
 
   let query = supabase
     .from('content_pages')
@@ -160,20 +207,80 @@ export async function getContentPageAction(
       *,
       cover_asset:assets!cover_asset_id(file_url),
       cover_original_asset:assets!cover_original_asset_id(file_url),
-      event_articles(event_id, sort_order, events(id, short_id, slug, code, title_zh, title_en, status))
+      event_articles(event_id, sort_order, events(id, short_id, slug, code, title_zh, title_en, status)),
+      article_resources(
+        resource_id,
+        relation_type,
+        start_seconds,
+        sort_order,
+        resource:resources(id, short_id, slug, source_type, title_zh, title_en, duration_seconds, recorded_at, status)
+      )
     `
     )
     .eq('id', id)
     .single();
 
-  if (error || !data) return { error: error?.message || 'Content record not found.' };
-  return { data: data as ContentPageRecord };
+  if (error || !data) {
+    return { error: error?.message || 'Content record not found.' };
+  }
+  return { data: data as unknown as ContentPageRecord };
+}
+
+export async function searchResourcesForArticleAction(
+  search = ''
+): Promise<Omit<AttachedResourceSummary, 'relation_type' | 'start_seconds'>[]> {
+  const { user, roles, supabase } = await getAuthenticatedUserAndRoles();
+  if (!user || !hasPermission(roles, 'articles:view')) return [];
+
+  let query = supabase
+    .from('resources')
+    .select(
+      'id, short_id, slug, source_type, title_zh, title_en, duration_seconds, recorded_at, status'
+    )
+    .in('source_type', ['asset', 'youtube'])
+    .neq('status', 'archived')
+    .order('recorded_at', { ascending: false, nullsFirst: false })
+    .limit(40);
+
+  if (search.trim()) {
+    const q = search.trim();
+    query = query.or(
+      `title_zh.ilike.%${q}%,title_en.ilike.%${q}%,short_id.ilike.%${q}%`
+    );
+  }
+
+  const { data } = await query;
+  return (data as any[]) || [];
+}
+
+export async function importWeChatUrlAction(
+  url: string
+): Promise<{ success: boolean; data?: ParsedWeChatArticle; error?: string }> {
+  const { user, roles } = await getAuthenticatedUserAndRoles();
+  if (
+    !user ||
+    (!hasPermission(roles, 'articles:create') &&
+      !hasPermission(roles, 'articles:edit'))
+  ) {
+    return { success: false, error: 'Permission denied.' };
+  }
+
+  try {
+    const parsed = await fetchAndParseWeChatArticle(url);
+    return { success: true, data: parsed };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err.message || 'Failed to fetch and parse WeChat article.',
+    };
+  }
 }
 
 function revalidateContentRoutes(
   record?: { short_id?: string | null; slug?: string | null } | null
 ) {
   revalidatePath('/admin/content');
+  revalidatePath('/admin/resources');
   revalidatePath('/[locale]/news', 'page');
   revalidatePath('/[locale]/resources', 'page');
   revalidatePath('/[locale]/events', 'page');
@@ -191,7 +298,8 @@ function revalidateContentRoutes(
 
 export async function saveContentPageAction(
   pageData: Partial<ContentPageRecord>,
-  linkedEventIds?: string[]
+  linkedEventIds?: string[],
+  linkedResources?: LinkedResourceInput[]
 ): Promise<{ success: boolean; data?: ContentPageRecord; error?: string }> {
   const { user, roles, supabase } = await getAuthenticatedUserAndRoles();
   const isUpdate = Boolean(pageData.id);
@@ -205,7 +313,9 @@ export async function saveContentPageAction(
     return { success: false, error: 'Chinese title (中文標題) is required.' };
   }
 
-  let slug = pageData.slug?.trim() ? sanitizeSlug(pageData.slug.trim()).replace(/^-|-$/g, '') : null;
+  const slug = pageData.slug?.trim()
+    ? sanitizeSlug(pageData.slug.trim()).replace(/^-|-$/g, '')
+    : null;
   if (slug && isReservedSlug(slug)) {
     return {
       success: false,
@@ -214,10 +324,11 @@ export async function saveContentPageAction(
   }
 
   const contentType: ContentType =
-    pageData.type === 'page' || pageData.type === 'teaching' ? pageData.type : 'news';
+    pageData.type === 'page' || pageData.type === 'teaching'
+      ? pageData.type
+      : 'news';
   let desiredStatus: ContentStatus = pageData.status || 'draft';
 
-  // Enforce publish permission if changing status away from draft
   const canPublish = hasPermission(roles, 'articles:publish');
   if (!canPublish && desiredStatus !== 'draft') {
     if (isUpdate && pageData.id) {
@@ -232,13 +343,14 @@ export async function saveContentPageAction(
     }
   }
 
-  // Auto-populate published_at on first publish if blank
   const publishedAt =
-    pageData.published_at !== undefined && pageData.published_at !== null && pageData.published_at !== ''
+    pageData.published_at !== undefined &&
+    pageData.published_at !== null &&
+    pageData.published_at !== ''
       ? pageData.published_at
       : desiredStatus === 'published'
-      ? new Date().toISOString()
-      : null;
+        ? new Date().toISOString()
+        : null;
 
   try {
     const payload = {
@@ -250,8 +362,10 @@ export async function saveContentPageAction(
       body_zh: pageData.body_zh || '',
       body_en: pageData.body_en || null,
       cover_asset_id: pageData.cover_asset_id || null,
-      cover_original_asset_id: pageData.cover_original_asset_id || pageData.cover_asset_id || null,
-      is_pinned_in_feed: contentType === 'news' ? Boolean(pageData.is_pinned_in_feed) : false,
+      cover_original_asset_id:
+        pageData.cover_original_asset_id || pageData.cover_asset_id || null,
+      is_pinned_in_feed:
+        contentType === 'news' ? Boolean(pageData.is_pinned_in_feed) : false,
       is_standalone: Boolean(pageData.is_standalone),
       status: desiredStatus,
       published_at: publishedAt,
@@ -287,7 +401,7 @@ export async function saveContentPageAction(
 
     const savedId = res.data.id as string;
 
-    // Sync event_articles only for 'news'; clear if switched to 'page' or 'teaching'
+    // Sync event_articles (News only)
     if (contentType !== 'news') {
       await supabase.from('event_articles').delete().eq('article_id', savedId);
     } else if (Array.isArray(linkedEventIds)) {
@@ -299,15 +413,49 @@ export async function saveContentPageAction(
           article_id: savedId,
           sort_order: idx,
         }));
-        const { error: junctionErr } = await supabase.from('event_articles').insert(junctionRows);
+        const { error: junctionErr } = await supabase
+          .from('event_articles')
+          .insert(junctionRows);
         if (junctionErr) throw junctionErr;
+      }
+    }
+
+    // Sync article_resources (Teaching only)
+    if (contentType !== 'teaching') {
+      await supabase.from('article_resources').delete().eq('article_id', savedId);
+    } else if (Array.isArray(linkedResources)) {
+      await supabase.from('article_resources').delete().eq('article_id', savedId);
+      const seen = new Set<string>();
+      const deduped = linkedResources.filter((r) => {
+        if (!r.resource_id || seen.has(r.resource_id)) return false;
+        seen.add(r.resource_id);
+        return true;
+      });
+      if (deduped.length > 0) {
+        const rows = deduped.map((r, idx) => ({
+          article_id: savedId,
+          resource_id: r.resource_id,
+          relation_type: r.relation_type || 'source_audio',
+          start_seconds:
+            typeof r.start_seconds === 'number' && r.start_seconds >= 0
+              ? Math.round(r.start_seconds)
+              : null,
+          sort_order: idx,
+        }));
+        const { error: resLinkErr } = await supabase
+          .from('article_resources')
+          .insert(rows);
+        if (resLinkErr) throw resLinkErr;
       }
     }
 
     const fullRecord = await getContentPageAction(savedId);
     revalidateContentRoutes(fullRecord.data || res.data);
 
-    return { success: true, data: fullRecord.data || (res.data as ContentPageRecord) };
+    return {
+      success: true,
+      data: fullRecord.data || (res.data as ContentPageRecord),
+    };
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to save content.' };
   }
@@ -319,7 +467,10 @@ export async function updateContentStatusAction(
 ): Promise<{ success: boolean; data?: ContentPageRecord; error?: string }> {
   const { user, roles, supabase } = await getAuthenticatedUserAndRoles();
   if (!user || !hasPermission(roles, 'articles:publish')) {
-    return { success: false, error: 'Permission denied to change publication status.' };
+    return {
+      success: false,
+      error: 'Permission denied to change publication status.',
+    };
   }
 
   try {
@@ -362,7 +513,10 @@ export async function deleteContentPageAction(
 ): Promise<{ success: boolean; error?: string }> {
   const { user, roles, supabase } = await getAuthenticatedUserAndRoles();
   if (!user || !hasPermission(roles, 'articles:delete')) {
-    return { success: false, error: 'Permission denied: You cannot delete content records.' };
+    return {
+      success: false,
+      error: 'Permission denied: You cannot delete content records.',
+    };
   }
 
   try {
