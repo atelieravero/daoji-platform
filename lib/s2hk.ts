@@ -17,18 +17,22 @@ export function convertCurlyQuotesToCornerBrackets(text: string): string {
     .replace(/\u2019/g, '』');
 }
 
-let cachedConverter: ((text: string) => string) | null = null;
+type S2HKFn = (text: string) => string;
 
-export function getS2HKConverter(): (text: string) => string {
+let cachedConverter: S2HKFn | null = null;
+
+export function getS2HKConverter(): S2HKFn {
   if (cachedConverter) return cachedConverter;
 
-  const Converter =
-    (OpenCC as any).Converter || (OpenCC as any).default?.Converter;
+  const Converter = (
+    (OpenCC as any).Converter || (OpenCC as any).default?.Converter
+  ) as ((options: { from: string; to: string }) => S2HKFn) | undefined;
+
   if (!Converter) {
     throw new Error('Failed to load OpenCC.Converter from opencc-js.');
   }
 
-  const baseConvert = Converter({ from: 'cn', to: 'hk' });
+  const baseConvert: S2HKFn = Converter({ from: 'cn', to: 'hk' });
   const glossaryPath = path.join(
     process.cwd(),
     'scripts',
@@ -52,11 +56,11 @@ export function getS2HKConverter(): (text: string) => string {
   const pattern =
     keys.length > 0 ? new RegExp(keys.map(escapeRegex).join('|'), 'g') : null;
 
-  cachedConverter = (text: string) => {
+  cachedConverter = (text: string): string => {
     if (!text) return text;
-    let out = baseConvert(text);
+    let out: string = baseConvert(text);
     if (pattern) {
-      out = out.replace(pattern, (match) => glossary[match] ?? match);
+      out = out.replace(pattern, (match: string) => glossary[match] ?? match);
     }
     return convertCurlyQuotesToCornerBrackets(out);
   };
