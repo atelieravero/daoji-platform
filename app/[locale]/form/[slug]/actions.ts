@@ -32,6 +32,7 @@ const getSupabaseAdmin = () =>
 
 /**
  * Resolves an event UUID or raw code string into the canonical uppercase event_code.
+ * Falls back cleanly to `fallback` if a UUID event has no `code` populated yet.
  */
 async function resolveEventCode(
   supabase: SupabaseClient,
@@ -39,7 +40,8 @@ async function resolveEventCode(
   fallback: string = 'MMC'
 ): Promise<string> {
   const raw = (eventCodeOrId || '').trim();
-  if (!raw) return fallback;
+  const cleanFallback = (fallback || '').trim().toUpperCase();
+  if (!raw) return cleanFallback;
 
   if (raw.includes('-') && raw.length === 36) {
     const { data: evt } = await supabase
@@ -48,6 +50,7 @@ async function resolveEventCode(
       .eq('id', raw)
       .single();
     if (evt?.code) return evt.code.trim().toUpperCase();
+    return cleanFallback;
   }
 
   return raw.toUpperCase();
@@ -78,7 +81,9 @@ export async function getPublicForm(slug: string) {
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
     .from('forms')
-    .select('*, events:events!event_id(id, code, short_id, slug, title_zh, title_en, status, timezone)')
+    .select(
+      '*, events:events!event_id(id, code, short_id, slug, title_zh, title_en, status, timezone)'
+    )
     .eq('slug', slug)
     .single();
 
@@ -95,14 +100,19 @@ export async function getPublicForm(slug: string) {
 export async function verifyApplicantToken(
   token: string,
   eventCodeOrId: string,
-  isTest: boolean = false
+  isTest: boolean = false,
+  fallbackEventCode: string = ''
 ) {
   const supabase = getSupabaseAdmin();
-  if (!token || !eventCodeOrId) {
+  if (!token || (!eventCodeOrId && !fallbackEventCode)) {
     return { valid: false, message: 'Token and Event Code are required.' };
   }
 
-  const targetCode = await resolveEventCode(supabase, eventCodeOrId, '');
+  const targetCode = await resolveEventCode(
+    supabase,
+    eventCodeOrId,
+    fallbackEventCode
+  );
   const cleanToken = normalizeApplicantToken(token, targetCode);
 
   if (!cleanToken || !targetCode) {
@@ -171,13 +181,17 @@ export async function recoverApplicantToken(params: {
 
   if (error) {
     console.error('Error recovering applicant token:', error);
-    return { success: false, error: 'Failed to verify identity. Please try again.' };
+    return {
+      success: false,
+      error: 'Failed to verify identity. Please try again.',
+    };
   }
 
   if (!matches || matches.length === 0) {
     return {
       success: false,
-      error: 'No matching application found. Please verify your name and phone number.',
+      error:
+        'No matching application found. Please verify your name and phone number.',
     };
   }
 
@@ -197,7 +211,7 @@ export async function recoverApplicantToken(params: {
 
 /**
  * Submits a public form record:
- * 1. Validates composable dateRules strictly in the linked event's IANA timezone
+ * 1. Validates two-tier date rules strictly in the linked event's IANA timezone
  * 2. Supports returning-guest inline applicant_token reuse on non-followup forms
  *    while forcing returning rows' anchor columns to NULL (1 active anchor per token)
  * 3. Atomically initializes `submissions.status_data` from `status_config`
@@ -247,7 +261,7 @@ export async function submitPublicForm(payload: {
   const eventTimezone = linkedEvent?.timezone || 'Asia/Hong_Kong';
   const todayIso = getTodayIsoInTimeZone(eventTimezone);
 
-  // 2. Reconstruct visible fields & enforce server-side composable date rules
+  // 2. Reconstruct visible fields & enforce server-side two-tier date rules
   const fields: any[] = Array.isArray(formRecord.schema?.fields)
     ? formRecord.schema.fields
     : [];
@@ -281,7 +295,9 @@ export async function submitPublicForm(payload: {
   }
 
   // 3. Detect inline applicant_token reuse (non-followup forms) or pre-gate token (followup forms)
-  const visibleTokenField = visibleFields.find((f: any) => f.type === 'applicant_token');
+  const visibleTokenField = visibleFields.find(
+    (f: any) => f.type === 'applicant_token'
+  );
   const rawInlineToken = visibleTokenField
     ? visibleAnswers[visibleTokenField.dataKey]
     : undefined;
@@ -290,7 +306,10 @@ export async function submitPublicForm(payload: {
     ? payload.applicant_token
     : rawInlineToken || payload.applicant_token;
 
-  const normalizedIncomingToken = normalizeApplicantToken(rawIncomingToken, resolvedCode);
+  const normalizedIncomingToken = normalizeApplicantToken(
+    rawIncomingToken,
+    resolvedCode
+  );
   const isReusingExistingToken = Boolean(normalizedIncomingToken);
 
   let activeToken: string;
@@ -304,14 +323,20 @@ export async function submitPublicForm(payload: {
       .eq('is_archived', false)
       .eq('is_test', isTest);
 
-    // For lodge forms, returning guests must match an active anchor row
-    if (formRecord.module_scope === 'lodge' && !formRecord.is_followup) {
+    // For lodge forms with a configured name anchor, returning guests must match an active anchor row
+    const hasNameAnchor = fields.some((f: any) => f.is_identity_name);
+    if (
+      formRecord.module_scope === 'lodge' &&
+      !formRecord.is_followup &&
+      hasNameAnchor
+    ) {
       tokenQuery = tokenQuery
         .not('applicant_name', 'is', null)
         .neq('applicant_name', '');
     }
 
-    const { data: existingSubmissions, error: tokenError } = await tokenQuery.limit(1);
+    const { data: existingSubmissions, error: tokenError } =
+      await tokenQuery.limit(1);
 
     if (tokenError || !existingSubmissions || existingSubmissions.length === 0) {
       throw new Error('Invalid or expired access token for this event code.');

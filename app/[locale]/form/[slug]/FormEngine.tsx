@@ -100,6 +100,7 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
         ...prev,
         [targetKey]: { verifying: false, verified: true, error: null },
       }));
+      setErrorMessage(null);
     } else {
       setValidatedToken(normalized);
       setManualTokenBody(formatTokenBodyDisplay(normalized, eventCode));
@@ -142,11 +143,65 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
     }
   }, [formStorageKey, isSubmitted]);
 
+  // Auto-verify 8-digit inline tokens restored from sessionStorage (e.g. after /zh <-> /en switch or reload)
+  useEffect(() => {
+    if (isSubmitted) return;
+    let isMounted = true;
+    const fields = form?.schema?.fields || [];
+    const tokenFields = fields.filter(
+      (f: any) => f.type === 'applicant_token' && f.dataKey
+    );
+
+    for (const f of tokenFields) {
+      const rawVal = answers[f.dataKey];
+      const digits = extractTokenDigits(rawVal, eventCode);
+      if (digits.length === 8 && !inlineTokens[f.dataKey]) {
+        const fullToken = buildFullToken(eventCode, digits);
+        setInlineTokens((prev) => ({
+          ...prev,
+          [f.dataKey]: { verifying: true, verified: false, error: null },
+        }));
+
+        verifyApplicantToken(fullToken, form.event_id || eventCode, isTest, eventCode)
+          .then((res) => {
+            if (!isMounted) return;
+            if (res.valid) {
+              applyVerifiedToken(res.token || fullToken, f.dataKey);
+            } else {
+              setInlineTokens((prev) => ({
+                ...prev,
+                [f.dataKey]: {
+                  verifying: false,
+                  verified: false,
+                  error: t.invalidToken,
+                },
+              }));
+            }
+          })
+          .catch(() => {
+            if (!isMounted) return;
+            setInlineTokens((prev) => ({
+              ...prev,
+              [f.dataKey]: {
+                verifying: false,
+                verified: false,
+                error: t.invalidToken,
+              },
+            }));
+          });
+      }
+    }
+
+    return () => {
+      isMounted = false;
+    };
+  }, [answers, form, eventCode, isTest, isSubmitted, inlineTokens, t.invalidToken]);
+
   useEffect(() => {
     let isMounted = true;
     if (form?.is_followup && token && !hasCheckedUrlToken) {
       setIsUrlTokenVerifying(true);
-      verifyApplicantToken(token, form.event_id, isTest)
+      verifyApplicantToken(token, form.event_id || eventCode, isTest, eventCode)
         .then((res) => {
           if (!isMounted) return;
           if (res.valid) {
@@ -167,7 +222,7 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
     return () => {
       isMounted = false;
     };
-  }, [form, token, hasCheckedUrlToken, isTest, t.invalidToken]);
+  }, [form, token, eventCode, hasCheckedUrlToken, isTest, t.invalidToken]);
 
   const handlePreGateVerify = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -178,7 +233,12 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
     setIsPreGateVerifying(true);
     setPreGateError(null);
     try {
-      const res = await verifyApplicantToken(fullToken, form.event_id, isTest);
+      const res = await verifyApplicantToken(
+        fullToken,
+        form.event_id || eventCode,
+        isTest,
+        eventCode
+      );
       if (res.valid) {
         applyVerifiedToken(res.token || fullToken, null);
       } else {
@@ -202,7 +262,12 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
       [dataKey]: { verifying: true, verified: false, error: null },
     }));
     try {
-      const res = await verifyApplicantToken(fullToken, form.event_id, isTest);
+      const res = await verifyApplicantToken(
+        fullToken,
+        form.event_id || eventCode,
+        isTest,
+        eventCode
+      );
       if (res.valid) {
         applyVerifiedToken(res.token || fullToken, dataKey);
       } else {
@@ -355,22 +420,72 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
     const tokenFields = visibleFields.filter(
       (f: any) => f.type === 'applicant_token'
     );
-    for (const f of tokenFields) {
-      const digits = extractTokenDigits(activeAnswers[f.dataKey], eventCode);
-      const isFilled = digits.length > 0;
-      const isVerified = inlineTokens[f.dataKey]?.verified;
-      if ((f.required && !isVerified) || (isFilled && !isVerified)) {
-        setErrorMessage(t.verifyRequired);
-        return;
-      }
-    }
 
-    const inlineTokenVal =
-      tokenFields.length > 0 ? activeAnswers[tokenFields[0].dataKey] : undefined;
     setIsSubmitting(true);
     setErrorMessage(null);
 
     try {
+      const verifiedTokenValues: Record<string, string> = {};
+
+      for (const f of tokenFields) {
+        const rawVal = activeAnswers[f.dataKey] || '';
+        const digits = extractTokenDigits(rawVal, eventCode);
+        const isFilled = digits.length > 0;
+        let isVerified = Boolean(inlineTokens[f.dataKey]?.verified);
+
+        // Auto-verify 8-digit inline token against test (isTest=true) or real (isTest=false) records
+        if (!isVerified && digits.length === 8) {
+          const fullToken = buildFullToken(eventCode, digits);
+          setInlineTokens((prev) => ({
+            ...prev,
+            [f.dataKey]: { verifying: true, verified: false, error: null },
+          }));
+
+          const verifyRes = await verifyApplicantToken(
+            fullToken,
+            form.event_id || eventCode,
+            isTest,
+            eventCode
+          );
+
+          if (verifyRes.valid) {
+            const canonical = buildFullToken(
+              eventCode,
+              verifyRes.token || fullToken
+            );
+            handleInputChange(f.dataKey, canonical);
+            setInlineTokens((prev) => ({
+              ...prev,
+              [f.dataKey]: { verifying: false, verified: true, error: null },
+            }));
+            verifiedTokenValues[f.dataKey] = canonical;
+            isVerified = true;
+          } else {
+            setInlineTokens((prev) => ({
+              ...prev,
+              [f.dataKey]: {
+                verifying: false,
+                verified: false,
+                error: t.invalidToken,
+              },
+            }));
+            setErrorMessage(t.invalidToken);
+            return;
+          }
+        }
+
+        if ((f.required && !isVerified) || (isFilled && !isVerified)) {
+          setErrorMessage(t.verifyRequired);
+          return;
+        }
+      }
+
+      const submissionAnswers = { ...activeAnswers, ...verifiedTokenValues };
+      const inlineTokenVal =
+        tokenFields.length > 0
+          ? submissionAnswers[tokenFields[0].dataKey]
+          : undefined;
+
       const rawTokenVal = form.is_followup
         ? validatedToken || undefined
         : token || inlineTokenVal || undefined;
@@ -381,7 +496,7 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
       const response = await submitPublicForm({
         form_id: form.id,
         event_id: form.event_id,
-        answers: activeAnswers,
+        answers: submissionAnswers,
         is_test: isTest,
         applicant_token: applicantToken,
         interim_event_code: eventCode,
@@ -394,7 +509,7 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
         (response as any).response &&
         typeof (response as any).response === 'object'
           ? (response as any).response
-          : activeAnswers;
+          : submissionAnswers;
 
       if (formSuccessKey) {
         sessionStorage.setItem(
