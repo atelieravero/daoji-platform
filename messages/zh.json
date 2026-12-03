@@ -128,7 +128,10 @@
     "yourApplicantToken": "您的報名代碼",
     "statusNoItemsYet": "我們已收到您的報名資料，目前尚無待更新之狀態項目。",
     "statusCheckAnother": "查詢另一筆報名",
-    "statusInquiryUnavailable": "此表單尚未開放進度查詢功能。"
+    "statusInquiryUnavailable": "此表單尚未開放進度查詢功能。",
+    "statusLatestRecord": "最新申請紀錄",
+    "statusPreviousRecords": "過往申請紀錄",
+    "statusSubmittedOn": "提交日期"
   },
   "PostDetail": {
     "backToNews": "返回最新消息",

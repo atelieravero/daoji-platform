@@ -128,7 +128,10 @@
     "yourApplicantToken": "Your Application Code",
     "statusNoItemsYet": "Your application has been received and is currently awaiting status updates.",
     "statusCheckAnother": "Check another application",
-    "statusInquiryUnavailable": "Status inquiry is not enabled for this form."
+    "statusInquiryUnavailable": "Status inquiry is not enabled for this form.",
+    "statusLatestRecord": "Latest Record",
+    "statusPreviousRecords": "Previous Records",
+    "statusSubmittedOn": "Submitted"
   },
   "PostDetail": {
     "backToNews": "Back to News & Updates",
