@@ -1,10 +1,12 @@
 # Daoji Platform - Project Map
 
-## Active Sprint
-*   *(No active sprint — awaiting alignment review on `28-lodge-management-module.md`)*
+## Active Sprint (Lodge Management Module)
+*   [ ] **`28-lodge-management-module.md` (In Progress)**:
+    *   [x] **Phase 1 — Schema, RBAC & Audit Foundation:** Added `forms.module_scope`, `forms.lodge_config`, `idx_forms_single_lodge`, and `submissions` partial indexes; shipped `lodge_admin` & `lodge_viewer` roles (assignable by `super_admin` & `team_manager`), `assertFormPermission()` namespace isolation across `/admin/forms` and `FormPickerModal.tsx`, removed retroactive anchor backfill from `saveFormSchema`, wired Zero-PII `logSubmissionStatusAudit` (`lib/audit.ts`), and added **Lodge** to `<AdminSidebar/>`.
+    *   [ ] **Phase 2 — Form Engine, Two-Tier Date Rules & Multi-Stay Status Inquiry:** Typed `status_config`, atomic `status_data` init, returning-guest token reuse, and multi-stay lookup backend done; remaining: Type 1 `dateAvailability` + custom bilingual `<DatePickerInput/>`, Type 2 `dateValidation` structured clause builder (disabling Submit on failure), and `<StatusConfigModal/>` / `StatusInquiryClient.tsx` UI upgrades.
+    *   [ ] **Phase 3 — `/admin/lodge` Workspace:** `lib/lodge.ts`, Server Actions, and 4-tab workspace (`Latest`, `Per Day` Male/Female occupancy calendar, `Per Guest`, `Settings & Form`).
 
 ## Upcoming Sprints
-*   [ ] **`28-lodge-management-module.md` (Urgent — Pending Alignment Review)** - Simplistic Lodge Management Module (`/admin/lodge`) built on Dynamic Forms, `event_code`-scoped Application Codes (`STAY-DDDD-DDDD`), and Zero-PII Status Inquiry: single-form first-time & returning guest token reuse (`forms.module_scope = 'lodge'`), composable timezone-pinned `dateRules`, multi-stay public status inquiry (`historyLimit`), scoped `submissions.status_data` audit logging, dedicated `lodge:*` RBAC isolation, and 4-tab `/admin/lodge` workspace (`Latest`, `Per Day` Male/Female occupancy calendar, `Per Guest`, `Settings & Form`).
 *   [ ] **`26-public-portal-hubs-and-navigation.md`** *(Split from Ticket 17 Phase 2)* - Public Events Calendar Hub (`/[locale]/events`), News Feed (`/[locale]/news` strictly `type = 'news'`), Homepage (`/[locale]`), and unified `#8E442A` global header/footer navigation.
 *   [ ] **`27-online-ebook-reader-and-epub-pipeline.md`** - `dhammatalks.org`-style multi-format online ebook reader (`book_chapters` schema, `/[locale]/books/[id_or_slug]` Book Landing Page with nested TOC + `/[locale]/books/[id_or_slug]/[chapter_slug]` Chapter Reader, PDF-only graceful fallback) and Markdown-first `import-book-chapters.mjs` + `pandoc` EPUB 3 build CLI.
 *   [ ] **Dedicated Taxonomy & Tags Sprint** - Integrate polymorphic tag selectors (`taggables`) into Event, Content, and Resource editors, and build the public tag aggregator (`/tags/[id_or_slug]`).

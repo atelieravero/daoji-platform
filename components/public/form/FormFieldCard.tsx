@@ -3,7 +3,6 @@
 
 import React from 'react';
 import {
-  Calendar,
   Clock,
   CheckCircle2,
   UploadCloud,
@@ -15,12 +14,15 @@ import {
 import MarkdownRenderer from '@/components/shared/MarkdownRenderer';
 import { extractTokenDigits } from '@/lib/form-engine-utils';
 import { MobilePhoneInput, TokenDigitsInput } from './FormInputs';
+import DatePickerInput from './DatePickerInput';
 
 interface FormFieldCardProps {
   field: any;
   locale: string;
   eventCode: string;
   value: any;
+  todayIso?: string;
+  dateError?: string | null;
   t: Record<string, any>;
   tokenState?: { verifying: boolean; verified: boolean; error: string | null };
   uploadState?: { isUploading: boolean; progress: number; error?: string };
@@ -37,6 +39,8 @@ export default function FormFieldCard({
   locale,
   eventCode,
   value,
+  todayIso,
+  dateError,
   t,
   tokenState,
   uploadState,
@@ -139,15 +143,22 @@ export default function FormFieldCard({
           />
         </div>
       ) : field.type === 'date' ? (
-        <div className="relative mt-2">
-          <Calendar className="absolute left-3.5 top-3 w-4 h-4 text-ink-muted" />
-          <input
-            type="date"
-            required={field.required}
+        <div className="mt-2 space-y-1.5">
+          <DatePickerInput
             value={value || ''}
-            onChange={(e) => onChange(field.dataKey, e.target.value)}
-            className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-surface-dark text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none text-ink-primary bg-surface-card transition-shadow"
+            locale={locale}
+            todayIso={todayIso || new Date().toISOString().slice(0, 10)}
+            availability={field.dateAvailability}
+            required={field.required}
+            hasError={Boolean(dateError)}
+            onChange={(nextIso) => onChange(field.dataKey, nextIso)}
           />
+          {dateError && (
+            <p className="text-xs text-status-danger font-medium flex items-center">
+              <AlertCircle className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+              <span>{dateError}</span>
+            </p>
+          )}
         </div>
       ) : field.type === 'time' ? (
         <div className="mt-2 flex items-center gap-2 max-w-[200px]">

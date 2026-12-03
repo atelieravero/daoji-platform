@@ -11,11 +11,15 @@ import {
   Loader2,
   ClipboardCheck,
   ExternalLink,
+  Calendar,
+  Type,
+  ListChecks,
 } from 'lucide-react';
 import MarkdownEditor from '@/components/shared/MarkdownEditor';
 import {
   FormStatusConfig,
   StatusFieldConfig,
+  StatusFieldType,
   StatusOptionConfig,
   STATUS_TONE_OPTIONS,
   getStatusToneStyle,
@@ -27,14 +31,27 @@ interface StatusConfigModalProps {
   onClose: () => void;
   initialConfig: FormStatusConfig;
   formSlug?: string | null;
+  formFields?: Array<{
+    dataKey?: string;
+    labelZh?: string;
+    labelEn?: string;
+    type?: string;
+  }>;
   onSave: (newConfig: FormStatusConfig) => Promise<void>;
 }
+
+const FIELD_TYPE_LABELS: Record<StatusFieldType, string> = {
+  select: 'Status Select',
+  date: 'Date (YYYY-MM-DD)',
+  text: 'Short Text',
+};
 
 export default function StatusConfigModal({
   isOpen,
   onClose,
   initialConfig,
   formSlug,
+  formFields = [],
   onSave,
 }: StatusConfigModalProps) {
   const [config, setConfig] = useState<FormStatusConfig>(() =>
@@ -55,6 +72,11 @@ export default function StatusConfigModal({
 
   const activeFieldIndex = config.fields.findIndex((f) => f.id === activeFieldId);
   const activeField = activeFieldIndex > -1 ? config.fields[activeFieldIndex] : null;
+  const activeFieldType: StatusFieldType = activeField?.type || 'select';
+
+  const responseKeySuggestions = formFields.filter(
+    (f) => f.dataKey && f.type !== 'info' && f.type !== 'file'
+  );
 
   const updateActiveField = (updates: Partial<StatusFieldConfig>) => {
     if (!activeField) return;
@@ -70,9 +92,11 @@ export default function StatusConfigModal({
     const newField: StatusFieldConfig = {
       id: newId,
       key: `status_${nextIndex}`,
+      type: 'select',
       labelZh: `狀態項目 ${nextIndex}`,
       labelEn: `Status Field ${nextIndex}`,
       defaultValue: '',
+      initFromResponseKey: '',
       options: [
         {
           value: 'pending',
@@ -185,7 +209,7 @@ export default function StatusConfigModal({
                 Application Status Inquiry Configuration
               </h2>
               <p className="text-xs text-gray-500">
-                Configure status checkpoints and follow-up instructions for applicants.
+                Configure status checkpoints, operational dates, and follow-up instructions for applicants.
               </p>
             </div>
           </div>
@@ -212,13 +236,13 @@ export default function StatusConfigModal({
           </div>
         </div>
 
-        {/* TOP BAR: ENABLE TOGGLE & OPTIONAL INTRO */}
+        {/* TOP BAR: ENABLE TOGGLE, HISTORY LIMIT & TOKEN TIP */}
         <div className="px-6 py-3.5 bg-indigo-50/40 border-b border-gray-200 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setConfig((prev) => ({ ...prev, enabled: !prev.enabled }))}
-              className={`relative inline-flex h-6 w-11 rounded-full transition-colors cursor-pointer ${
+              className={`relative inline-flex h-6 w-11 rounded-full transition-colors cursor-pointer shrink-0 ${
                 config.enabled ? 'bg-indigo-600' : 'bg-gray-300'
               }`}
             >
@@ -233,22 +257,46 @@ export default function StatusConfigModal({
                 Enable Public Status Inquiry
               </span>
               <span className="text-xs text-gray-500">
-                When enabled, applicants can check their status via token or Name + Mobile, and a link appears beneath the Event Register button.
+                Applicants check status via Application Code or Name + Mobile (Zero-PII).
               </span>
             </div>
           </div>
 
-          <div className="bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg text-xs text-amber-900">
-            Tip: Use{' '}
-            <button
-              type="button"
-              onClick={() => navigator.clipboard.writeText('{{TOKEN}}')}
-              className="font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-amber-300 hover:border-indigo-400 cursor-pointer"
-              title="Click to copy {{TOKEN}}"
-            >
-              {'{{TOKEN}}'}
-            </button>{' '}
-            in option instructions to auto-fill the applicant&apos;s token in follow-up form URLs.
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 bg-white border border-gray-200 px-3 py-1.5 rounded-lg">
+              <label
+                htmlFor="status-history-limit"
+                className="text-xs font-semibold text-gray-700 whitespace-nowrap"
+                title="Number of most recent submissions shown per applicant token (1 for retreats, 3 for Lodge)"
+              >
+                Records Shown:
+              </label>
+              <input
+                id="status-history-limit"
+                type="number"
+                min={1}
+                max={20}
+                value={config.historyLimit ?? 1}
+                onChange={(e) => {
+                  const val = Math.max(1, Math.min(20, parseInt(e.target.value || '1', 10) || 1));
+                  setConfig((prev) => ({ ...prev, historyLimit: val }));
+                }}
+                className="w-14 px-2 py-0.5 text-xs font-mono font-bold text-gray-900 border border-gray-300 rounded text-center focus:ring-2 focus:ring-indigo-500 outline-none"
+              />
+            </div>
+
+            <div className="bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg text-xs text-amber-900">
+              Use{' '}
+              <button
+                type="button"
+                onClick={() => navigator.clipboard.writeText('{{TOKEN}}')}
+                className="font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-amber-300 hover:border-indigo-400 cursor-pointer"
+                title="Click to copy {{TOKEN}}"
+              >
+                {'{{TOKEN}}'}
+              </button>{' '}
+              in instructions for pre-filled follow-up links.
+            </div>
           </div>
         </div>
 
@@ -272,11 +320,12 @@ export default function StatusConfigModal({
             <div className="flex-1 overflow-y-auto p-3 space-y-2">
               {config.fields.length === 0 ? (
                 <div className="text-center py-10 px-4 text-xs text-gray-400">
-                  No status fields configured yet. Click &ldquo;Add Field&rdquo; to create your first checkpoint (e.g. Application Status, Fees Paid).
+                  No status fields configured yet. Click &ldquo;Add Field&rdquo; to create your first checkpoint (e.g. Approval Status, Actual Check-in).
                 </div>
               ) : (
                 config.fields.map((field, idx) => {
                   const isSelected = field.id === activeFieldId;
+                  const fType: StatusFieldType = field.type || 'select';
                   return (
                     <div
                       key={field.id}
@@ -287,15 +336,32 @@ export default function StatusConfigModal({
                           : 'bg-white/70 border-gray-200 hover:border-gray-300'
                       }`}
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-bold text-gray-900 truncate">
-                          {field.labelZh || field.labelEn || '(Untitled)'}
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-sm font-bold text-gray-900 truncate">
+                            {field.labelZh || field.labelEn || '(Untitled)'}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-semibold uppercase shrink-0 ${
+                              fType === 'date'
+                                ? 'bg-teal-50 text-teal-700 border border-teal-200'
+                                : fType === 'text'
+                                  ? 'bg-gray-100 text-gray-600 border border-gray-200'
+                                  : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                            }`}
+                          >
+                            {fType}
+                          </span>
                         </div>
                         <div className="text-xs text-gray-500 truncate">
-                          {field.labelEn} ·{' '}
                           <span className="font-mono text-[11px] text-indigo-600">
                             {field.key}
                           </span>
+                          {field.initFromResponseKey && (
+                            <span className="ml-1.5 font-mono text-[10px] text-teal-700">
+                              ← {field.initFromResponseKey}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -338,7 +404,7 @@ export default function StatusConfigModal({
           <div className="md:col-span-8 overflow-y-auto p-6 space-y-6">
             {!activeField ? (
               <div className="h-full flex items-center justify-center text-sm text-gray-400">
-                Select or add a status checkpoint on the left to configure its options and instructions.
+                Select or add a status checkpoint on the left to configure it.
               </div>
             ) : (
               <>
@@ -347,7 +413,7 @@ export default function StatusConfigModal({
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-xs font-bold text-gray-700 mb-1">
-                        Field Key (Column ID) *
+                        Field Key (status_data Key) *
                       </label>
                       <input
                         type="text"
@@ -357,7 +423,7 @@ export default function StatusConfigModal({
                             key: e.target.value.replace(/[^a-zA-Z0-9_]/g, ''),
                           })
                         }
-                        placeholder="e.g. app_status"
+                        placeholder="e.g. approval or actual_check_in"
                         className="w-full px-3 py-2 text-xs font-mono bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
                       />
                     </div>
@@ -369,7 +435,7 @@ export default function StatusConfigModal({
                         type="text"
                         value={activeField.labelZh}
                         onChange={(e) => updateActiveField({ labelZh: e.target.value })}
-                        placeholder="例如：報名審核狀態"
+                        placeholder="例如：確認入住日期"
                         className="w-full px-3 py-2 text-xs bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
                       />
                     </div>
@@ -381,189 +447,278 @@ export default function StatusConfigModal({
                         type="text"
                         value={activeField.labelEn}
                         onChange={(e) => updateActiveField({ labelEn: e.target.value })}
-                        placeholder="e.g. Application Status"
+                        placeholder="e.g. Confirmed Check-In"
                         className="w-full px-3 py-2 text-xs bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
                       />
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Default Behavior When Unset on a Submission
-                    </label>
-                    <select
-                      value={activeField.defaultValue || ''}
-                      onChange={(e) =>
-                        updateActiveField({ defaultValue: e.target.value })
-                      }
-                      className="w-full px-3 py-2 text-xs bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
-                    >
-                      <option value="">
-                        Hide this field on Public Inquiry until an admin assigns a value
-                      </option>
-                      {activeField.options.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          Default to: {opt.labelZh || opt.labelEn} ({opt.value})
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-gray-700 mb-1">
+                        Field Type
+                      </label>
+                      <select
+                        value={activeFieldType}
+                        onChange={(e) =>
+                          updateActiveField({
+                            type: e.target.value as StatusFieldType,
+                            defaultValue:
+                              e.target.value === 'select' ? activeField.defaultValue : '',
+                          })
+                        }
+                        className="w-full px-3 py-2 text-xs bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                      >
+                        {(Object.keys(FIELD_TYPE_LABELS) as StatusFieldType[]).map(
+                          (typeKey) => (
+                            <option key={typeKey} value={typeKey}>
+                              {FIELD_TYPE_LABELS[typeKey]}
+                            </option>
+                          )
+                        )}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-gray-700 mb-1">
+                        Auto-Initialize From Form Field (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        list="status-init-response-keys"
+                        value={activeField.initFromResponseKey || ''}
+                        onChange={(e) =>
+                          updateActiveField({
+                            initFromResponseKey: e.target.value.replace(
+                              /[^a-zA-Z0-9_]/g,
+                              ''
+                            ),
+                          })
+                        }
+                        placeholder="e.g. arr_date (blank = none)"
+                        className="w-full px-3 py-2 text-xs font-mono bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                      />
+                      {responseKeySuggestions.length > 0 && (
+                        <datalist id="status-init-response-keys">
+                          {responseKeySuggestions.map((ff) => (
+                            <option key={ff.dataKey} value={ff.dataKey}>
+                              {ff.labelZh || ff.labelEn}
+                            </option>
+                          ))}
+                        </datalist>
+                      )}
+                      <p className="text-[11px] text-gray-500 mt-1">
+                        Copied atomically from <code className="font-mono">response[key]</code> into <code className="font-mono">status_data</code> on submission.
+                      </p>
+                    </div>
+                  </div>
+
+                  {activeFieldType === 'select' && (
+                    <div>
+                      <label className="block text-xs font-bold text-gray-700 mb-1">
+                        Default Behavior When Unset on a Submission
+                      </label>
+                      <select
+                        value={activeField.defaultValue || ''}
+                        onChange={(e) =>
+                          updateActiveField({ defaultValue: e.target.value })
+                        }
+                        className="w-full px-3 py-2 text-xs bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                      >
+                        <option value="">
+                          Hide this field on Public Inquiry until an admin assigns a value
                         </option>
-                      ))}
-                    </select>
-                  </div>
+                        {activeField.options.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            Default to: {opt.labelZh || opt.labelEn} ({opt.value})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
-                {/* OPTIONS & INSTRUCTIONS LIST */}
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                      Status Options & Follow-up Instructions ({activeField.options.length})
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={handleAddOption}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold rounded-lg border border-indigo-200 transition-colors cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Add Option
-                    </button>
-                  </div>
-
+                {/* TYPE-SPECIFIC BODY */}
+                {activeFieldType === 'select' ? (
                   <div className="space-y-4">
-                    {activeField.options.map((opt, optIdx) => {
-                      const toneStyle = getStatusToneStyle(opt.tone);
-                      return (
-                        <div
-                          key={optIdx}
-                          className="p-4 rounded-xl border border-gray-200 bg-white shadow-2xs space-y-3"
-                        >
-                          <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-100">
-                            <span
-                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${toneStyle.adminBadgeClass}`}
-                            >
-                              {opt.labelZh || opt.labelEn || opt.value}
-                            </span>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                        <ListChecks className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>
+                          Status Options &amp; Follow-up Instructions ({activeField.options.length})
+                        </span>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={handleAddOption}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold rounded-lg border border-indigo-200 transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Add Option
+                      </button>
+                    </div>
 
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={optIdx === 0}
-                                onClick={() => moveOption(optIdx, 'up')}
-                                className="p-1 text-gray-400 hover:text-indigo-600 disabled:opacity-30 cursor-pointer"
+                    <div className="space-y-4">
+                      {activeField.options.map((opt, optIdx) => {
+                        const toneStyle = getStatusToneStyle(opt.tone);
+                        return (
+                          <div
+                            key={optIdx}
+                            className="p-4 rounded-xl border border-gray-200 bg-white shadow-2xs space-y-3"
+                          >
+                            <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-100">
+                              <span
+                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${toneStyle.adminBadgeClass}`}
                               >
-                                <ChevronUp className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={optIdx === activeField.options.length - 1}
-                                onClick={() => moveOption(optIdx, 'down')}
-                                className="p-1 text-gray-400 hover:text-indigo-600 disabled:opacity-30 cursor-pointer"
-                              >
-                                <ChevronDown className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveOption(optIdx)}
-                                className="p-1 text-gray-400 hover:text-red-600 cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                                {opt.labelZh || opt.labelEn || opt.value}
+                              </span>
+
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={optIdx === 0}
+                                  onClick={() => moveOption(optIdx, 'up')}
+                                  className="p-1 text-gray-400 hover:text-indigo-600 disabled:opacity-30 cursor-pointer"
+                                >
+                                  <ChevronUp className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={optIdx === activeField.options.length - 1}
+                                  onClick={() => moveOption(optIdx, 'down')}
+                                  className="p-1 text-gray-400 hover:text-indigo-600 disabled:opacity-30 cursor-pointer"
+                                >
+                                  <ChevronDown className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveOption(optIdx)}
+                                  className="p-1 text-gray-400 hover:text-red-600 cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                                  Option Key *
+                                </label>
+                                <input
+                                  type="text"
+                                  value={opt.value}
+                                  onChange={(e) =>
+                                    handleUpdateOption(optIdx, {
+                                      value: e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''),
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-xs font-mono border border-gray-300 rounded-lg"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                                  Badge Label (ZH) *
+                                </label>
+                                <input
+                                  type="text"
+                                  value={opt.labelZh}
+                                  onChange={(e) =>
+                                    handleUpdateOption(optIdx, { labelZh: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                                  Badge Label (EN) *
+                                </label>
+                                <input
+                                  type="text"
+                                  value={opt.labelEn}
+                                  onChange={(e) =>
+                                    handleUpdateOption(optIdx, { labelEn: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                                  Badge Color Tone
+                                </label>
+                                <select
+                                  value={opt.tone}
+                                  onChange={(e) =>
+                                    handleUpdateOption(optIdx, {
+                                      tone: e.target.value as any,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg bg-white"
+                                >
+                                  {STATUS_TONE_OPTIONS.map((t) => (
+                                    <option key={t.value} value={t.value}>
+                                      {t.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                                  Instruction / Action Paragraph (Chinese Markdown)
+                                </label>
+                                <MarkdownEditor
+                                  rows={2}
+                                  value={opt.instructionZh || ''}
+                                  onChange={(val) =>
+                                    handleUpdateOption(optIdx, { instructionZh: val })
+                                  }
+                                  placeholder="選填。可輸入補交連結，例如：[點此上傳保險](/zh/form/ins?token={{TOKEN}})"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                                  Instruction / Action Paragraph (English Markdown)
+                                </label>
+                                <MarkdownEditor
+                                  rows={2}
+                                  value={opt.instructionEn || ''}
+                                  onChange={(val) =>
+                                    handleUpdateOption(optIdx, { instructionEn: val })
+                                  }
+                                  placeholder="Optional. Supports Markdown & {{TOKEN}} in URLs."
+                                />
+                              </div>
                             </div>
                           </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                            <div>
-                              <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                                Option Key *
-                              </label>
-                              <input
-                                type="text"
-                                value={opt.value}
-                                onChange={(e) =>
-                                  handleUpdateOption(optIdx, {
-                                    value: e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''),
-                                  })
-                                }
-                                className="w-full px-2.5 py-1.5 text-xs font-mono border border-gray-300 rounded-lg"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                                Badge Label (ZH) *
-                              </label>
-                              <input
-                                type="text"
-                                value={opt.labelZh}
-                                onChange={(e) =>
-                                  handleUpdateOption(optIdx, { labelZh: e.target.value })
-                                }
-                                className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                                Badge Label (EN) *
-                              </label>
-                              <input
-                                type="text"
-                                value={opt.labelEn}
-                                onChange={(e) =>
-                                  handleUpdateOption(optIdx, { labelEn: e.target.value })
-                                }
-                                className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                                Badge Color Tone
-                              </label>
-                              <select
-                                value={opt.tone}
-                                onChange={(e) =>
-                                  handleUpdateOption(optIdx, {
-                                    tone: e.target.value as any,
-                                  })
-                                }
-                                className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg bg-white"
-                              >
-                                {STATUS_TONE_OPTIONS.map((t) => (
-                                  <option key={t.value} value={t.value}>
-                                    {t.label}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                            <div>
-                              <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                                Instruction / Action Paragraph (Chinese Markdown)
-                              </label>
-                              <MarkdownEditor
-                                rows={2}
-                                value={opt.instructionZh || ''}
-                                onChange={(val) =>
-                                  handleUpdateOption(optIdx, { instructionZh: val })
-                                }
-                                placeholder="選填。可輸入補交連結，例如：[點此上傳保險](/zh/form/ins?token={{TOKEN}})"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                                Instruction / Action Paragraph (English Markdown)
-                              </label>
-                              <MarkdownEditor
-                                rows={2}
-                                value={opt.instructionEn || ''}
-                                onChange={(val) =>
-                                  handleUpdateOption(optIdx, { instructionEn: val })
-                                }
-                                placeholder="Optional. Supports Markdown & {{TOKEN}} in URLs."
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="p-5 rounded-xl bg-teal-50/50 border border-teal-200/80 flex items-start gap-3 text-xs text-teal-900">
+                    {activeFieldType === 'date' ? (
+                      <Calendar className="w-5 h-5 text-teal-700 shrink-0 mt-0.5" />
+                    ) : (
+                      <Type className="w-5 h-5 text-teal-700 shrink-0 mt-0.5" />
+                    )}
+                    <div className="space-y-1 leading-relaxed">
+                      <p className="font-bold">
+                        {activeFieldType === 'date'
+                          ? 'Operational Date Field (YYYY-MM-DD)'
+                          : 'Short Operational Text Field'}
+                      </p>
+                      <p>
+                        This field stores a single {activeFieldType} value directly inside{' '}
+                        <code className="font-mono bg-white px-1 py-0.5 rounded border border-teal-200">
+                          status_data.{activeField.key || 'key'}
+                        </code>{' '}
+                        (optionally auto-initialized from the guest&apos;s form answer above). Staff can edit it in the admin workspace with full audit history, and applicants see the confirmed value on the public status page.
+                      </p>
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </div>

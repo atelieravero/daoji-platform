@@ -61,14 +61,33 @@ CREATE INDEX IF NOT EXISTS idx_submissions_form_anchors
 
 ## 3. TypeScript Contracts
 
-### 3.1 Composable Date Validation Rules (`lib/form-engine-utils.ts`)
-Extend the `date` field definition inside `forms.schema` with a flat two-level rule structure (list of `AND`-ed rule groups, each supporting `all` [`AND`] or `any` [`OR`] predicates):
+### 3.1 Two-Tier Date Rules (`lib/form-engine-utils.ts`)
+Extend the `date` field definition inside `forms.schema` with two cleanly separated rule layers—both pinned strictly to the linked event's timezone:
 
 ```ts
+// Type 1: Picker Availability (controls selectable dates in custom <DatePickerInput/>)
+export type DateAvailabilityBound =
+  | { kind: 'today'; offsetDays?: number } // e.g. today + 3 (pinned to event timezone)
+  | { kind: 'fixed'; date: string };       // ISO YYYY-MM-DD
+
+export interface DateExclusionRange {
+  id: string;
+  start: string; // ISO YYYY-MM-DD (inclusive)
+  end: string;   // ISO YYYY-MM-DD (inclusive; equals start for single-day blackout)
+}
+
+export interface DateAvailabilityConfig {
+  min?: DateAvailabilityBound;
+  max?: DateAvailabilityBound;
+  excludedRanges?: DateExclusionRange[]; // single blackout dates or closed date ranges
+  excludedWeekdays?: number[];           // 0 = Sun .. 6 = Sat
+}
+
+// Type 2: Structured Parameter Validation (cross-field clauses; disables Submit on failure)
 export type DateBoundRef =
-  | { kind: 'today'; offsetDays?: number }                   // e.g. today + 3 (pinned to event timezone)
-  | { kind: 'fixed'; date: string }                          // ISO YYYY-MM-DD
-  | { kind: 'field'; dataKey: string; offsetDays?: number }; // e.g. arr_date + 7
+  | { kind: 'today'; offsetDays?: number }
+  | { kind: 'fixed'; date: string }
+  | { kind: 'field'; dataKey: string; offsetDays?: number }; // e.g. arr_date + 8
 
 export interface DatePredicate {
   op: '>' | '>=' | '<' | '<=';
@@ -84,7 +103,8 @@ export interface DateRuleGroup {
 }
 
 // Attached to date field schema:
-// dateRules?: DateRuleGroup[];
+// dateAvailability?: DateAvailabilityConfig;
+// dateValidation?: DateRuleGroup[];
 ```
 
 ### 3.2 Typed `forms.status_config` Extension (`lib/status-inquiry.ts`)
@@ -96,7 +116,7 @@ export type StatusFieldType = 'select' | 'date' | 'text';
 export interface StatusFieldConfig {
   id: string;
   key: string;                   // e.g. 'approval', 'actual_check_in', 'actual_check_out'
-  type: StatusFieldType;         // default: 'select'
+  type?: StatusFieldType;        // default: 'select'
   labelZh: string;
   labelEn: string;
   defaultValue?: string;
@@ -106,7 +126,7 @@ export interface StatusFieldConfig {
 
 export interface FormStatusConfig {
   enabled: boolean;
-  historyLimit: number;          // default: 1; set to 3 for lodge form
+  historyLimit?: number;         // default: 1; set to 3 for lodge form
   introZh?: string;
   introEn?: string;
   fields: StatusFieldConfig[];
@@ -161,18 +181,22 @@ export interface LodgeConfig {
      * For any `'select'` field with `defaultValue` set (e.g., `approval: 'pending'`), initializes it into `initialStatusData[field.key]` if not already populated.
    * Stores `status_data: initialStatusData` directly in the `INSERT` so `status_data` is the single source of truth for operational dates from creation onward.
 
-### 4.2 Composable Date Rule Engine (`lib/form-engine-utils.ts`)
+### 4.2 Two-Tier Timezone-Pinned Date Rules (`lib/form-engine-utils.ts`)
 1. **Timezone-Pinned `"today"` Helper (`getTodayIsoInTimeZone`):**
-   * Computes `todayIso` (`YYYY-MM-DD`) strictly using `Intl.DateTimeFormat('en-CA', { timeZone: event.timezone || 'Asia/Hong_Kong' })`. Completely disregards the user's browser timezone and server UTC clock.
-2. **Pure Evaluator (`evaluateDateRules`):**
-   * Input: `(value, rules, allValues, todayIso)`.
-   * All comparisons run on strict `YYYY-MM-DD` calendar arithmetic (UTC midnight day-offset math to avoid DST drift).
-   * If a `kind: 'field'` predicate references an empty/invalid date field, skips that predicate gracefully until the referenced field has a valid date (requiredness is enforced separately).
-   * Runs identically on the client (`<FormFieldCard/>` + `FormEngine.tsx` submit guard) and on the server (`submitPublicForm`).
-3. **Dynamic Native `min` / `max` Derivation (`computeDateInputBounds`):**
-   * Inspects all `match: 'all'` rule groups and computes the tightest effective `min` (`>= d` or `> d` -> `d + 1`) and `max` (`<= d` or `< d` -> `d - 1`) dynamically as referenced fields change, passing them to `<input type="date" min={...} max={...}/>`.
+   * Computes `todayIso` (`YYYY-MM-DD`) strictly using `Intl.DateTimeFormat('en-CA', { timeZone: event.timezone || 'Asia/Hong_Kong' })`. Completely disregards the user's browser timezone and server UTC clock. All date offsets use UTC-midnight calendar math to avoid DST drift.
+2. **Type 1 — Picker Availability (`dateAvailability` & Custom `<DatePickerInput/>`):**
+   * `isDateAvailable(isoDate, availability, todayIso)` checks `min` (`today ± N` or fixed date), `max` (`today ± N` or fixed date), `excludedRanges` (single dates or closed date ranges), and `excludedWeekdays` (0–6).
+   * Rendered via a lightweight, zero-dependency bilingual (`zh`/`en`) calendar popover (`components/public/form/DatePickerInput.tsx`) that highlights `todayIso` and visibly greys out / blocks selection of unavailable dates. Blocking direct selection of excluded dates suffices (no spanning-stay check required).
+   * Re-validated identically server-side in `submitPublicForm` so raw POSTs cannot bypass picker blocks.
+3. **Type 2 — Structured Parameter Validation (`dateValidation` — Option B):**
+   * `evaluateDateValidation(value, rules, allValues, todayIso)` evaluates `AND`-ed rule groups, each with `Match ALL (AND)` or `Match ANY (OR)` dropdown clauses comparing the field's value (`>`, `>=`, `<`, `<=`) against `Today ± N days`, `Fixed Date`, or `Another Date Field (dataKey) ± N days` (e.g., `dep_date > arr_date` AND `dep_date < arr_date + 8`).
+   * Runs live as the guest changes this field or any referenced date field, displays the bilingual custom error message (`errorZh` / `errorEn`) directly under the field, and **disables the form's Submit button** while any visible date field has a validation failure.
+   * Skips `kind: 'field'` predicates gracefully while the referenced field is blank (requiredness is enforced separately).
+   * Runs identically server-side in `submitPublicForm`.
 4. **Form Builder UI (`DateRulesInspector.tsx`):**
-   * Adds a **Date Validation Rules** section inside the date question inspector allowing admins to add/remove rule groups, toggle `Match ALL (AND)` / `Match ANY (OR)`, add predicates (`>`, `>=`, `<`, `<=`) targeting `Today (Event TZ) ± days`, `Fixed Date`, or `Date Field ± days`, and enter bilingual custom error messages (`errorZh` / `errorEn`).
+   * Two clearly separated panels inside the Date field inspector:
+     * **1. Selectable Dates (Picker Availability):** Min bound, Max bound, Excluded Date / Range list, and Excluded Weekdays toggles.
+     * **2. Parameter Validation Rules:** Structured dropdown clause groups (`AND`/`OR`) with bilingual custom error messages.
 
 ### 4.3 Multi-Stay Public Status Inquiry (`/[locale]/form/[slug]/status`)
 1. **Two-Step Zero-PII Lookup in `inquireApplicantStatus`:**
@@ -312,13 +336,13 @@ Built with Daoji's Indigo admin design system primitives (`<AdminPageHeader/>`, 
 * [x] Implement `assertFormPermission` isolation guard (`lib/auth-guards.ts`), exclude `module_scope = 'lodge'` from `/admin/forms`, `/admin/forms/builder`, `/admin/forms/[form_id]/submissions`, and `FormPickerModal.tsx`, and remove retroactive anchor backfill from `saveFormSchema`.
 * [x] Implement `logSubmissionStatusAudit` in `lib/audit.ts` and wire it into `status_data` and `is_archived` mutations; add `Lodge` entry to `<AdminSidebar/>` (`layout.tsx`).
 
-### Phase 2: Form Engine, Date Rules & Multi-Stay Status Inquiry *(In Progress)*
-* [x] Implement timezone-pinned `getTodayIsoInTimeZone`, `evaluateDateRules`, and `computeDateInputBounds` in `lib/form-engine-utils.ts`.
-* [x] Add `DateRulesInspector.tsx` to Form Builder and enforce rules in `<FormFieldCard/>`, `app/[locale]/form/[slug]/FormEngine.tsx`, and `submitPublicForm`.
-* [x] Upgrade `submitPublicForm` to support inline `applicant_token` reuse on non-followup forms (keeping returning rows' anchor columns `NULL`) and atomic `initFromResponseKey` / `defaultValue` initialization into `status_data`.
-* [x] Upgrade `lib/status-inquiry.ts` and `inquireApplicantStatus` for typed status fields (`select` / `date` / `text`) and `historyLimit` (multi-stay fetch, Zero-PII).
-* [ ] Upgrade `<StatusConfigModal/>` UI (field `type`, `initFromResponseKey`, `historyLimit`) and `StatusInquiryClient.tsx` (multi-stay stacked card view) + bilingual keys in `messages/en.json` & `messages/zh.json`.
-* [ ] Verify `<TokenRecoveryModal/>` self-form challenge recovery and date-rule edge cases end-to-end.
+### Phase 2: Form Engine, Two-Tier Date Rules & Multi-Stay Status Inquiry *(In Progress)*
+* [x] Upgrade `lib/status-inquiry.ts` (`StatusFieldType`, `initFromResponseKey`, `historyLimit`, `buildInitialStatusData`), `submitPublicForm` (returning-guest inline token reuse keeping anchor columns `NULL` + atomic `status_data` init), and `inquireApplicantStatus` (multi-stay Zero-PII lookup).
+* [ ] Implement Two-Tier Date Rules in `lib/form-engine-utils.ts`: Type 1 `dateAvailability` (`isDateAvailable`, `getTodayIsoInTimeZone`) and Type 2 `dateValidation` (`evaluateDateValidation` — Option B structured clauses).
+* [ ] Build custom zero-dependency bilingual `<DatePickerInput/>` (`components/public/form/DatePickerInput.tsx`) blocking unavailable/excluded dates, wire Type 2 live validation & disabled Submit button in `<FormFieldCard/>` and `FormEngine.tsx`, and enforce both Type 1 and Type 2 server-side in `submitPublicForm`.
+* [ ] Build split Two-Tier `DateRulesInspector.tsx` (Picker Availability panel + Parameter Validation Rules panel) inside Form Builder (`BuilderClient.tsx` & `QuestionCanvasItem.tsx`).
+* [ ] Upgrade `<StatusConfigModal/>` UI (`type`, `initFromResponseKey`, `historyLimit`) and `StatusInquiryClient.tsx` (multi-stay stacked card view) + bilingual keys in `messages/en.json` & `messages/zh.json`.
+* [ ] Verify `<TokenRecoveryModal/>` self-form challenge recovery and two-tier date rules end-to-end.
 
 ### Phase 3: `/admin/lodge` Workspace
 * [ ] Build `lib/lodge.ts` (anchor profile hydration, duplicate anchor detection, and daily `Arrivals` / `Staying` / `Departures` occupancy aggregator) + Server Actions in `app/admin/(dashboard)/lodge/actions.ts`.
@@ -332,7 +356,9 @@ Built with Daoji's Indigo admin design system primitives (`<AdminPageHeader/>`, 
 ## 9. Acceptance Criteria & Verification Checklist
 1. **First-time Guest Flow:** Guest selects *First-time*, fills Personal Info + Stay Info, passes date rules (both client & server in event timezone), receives `STAY-DDDD-DDDD`, and `submissions.status_data` is initialized with `actual_check_in`, `actual_check_out`, and default `approval` status.
 2. **Returning Guest Flow:** Guest selects *Returning*, enters `STAY-DDDD-DDDD` or recovers it via Full Name + Mobile Suffix-8, fills Stay Info only, and submits. The new submission reuses `applicant_token` and `applicant_seq_num`, leaves `applicant_name` / `applicant_phone_suffix` as `NULL`, and initializes `status_data`.
-3. **Date Validation Parity:** Attempting to submit `arr_date <= today + 3d`, `dep_date <= arr_date`, `dep_date > arr_date + 7d`, or dates inside an `OR` blackout window is blocked both in the browser date picker/form UI and on direct Server Action POSTs (evaluated strictly in `events.timezone`, ignoring the user's browser timezone).
+3. **Two-Tier Date Rule Parity:**
+   * *Type 1 (Availability):* Dates outside `today + 3d` .. `max` or inside excluded blackout dates/ranges/weekdays are visibly disabled in `<DatePickerInput/>` (evaluated strictly in `events.timezone`) and rejected on direct Server Action POSTs.
+   * *Type 2 (Validation):* Selecting `dep_date <= arr_date` or `dep_date >= arr_date + 8d` immediately displays the bilingual inline error, disables the Submit button until resolved, and is rejected on direct Server Action POSTs.
 4. **Operational Date Override & Audit Trail:** Staff edits `actual_check_in` / `actual_check_out` and `approval` in `/admin/lodge`. `submissions.response` remains untouched; the drawer displays the original requested date with strikethrough; `audit_logs` records only the changed `status_data` diff (zero PII) with the staff actor's identity.
 5. **Per-Day Math Accuracy:** For an approved stay `Dec 10` -> `Dec 13`, the guest appears in **Arrivals** on Dec 10, **Staying** on Dec 10/11/12, and **Departures** on Dec 13 (excluded from Staying on Dec 13). Pending stays appear only in `(+N)` indicators; canceled/archived stays are excluded.
 6. **Public Status Inquiry (Last 3 Stays, Zero-PII):** Visiting `/[locale]/form/[lodge-slug]/status` and authenticating by Application Code or Name + Mobile renders up to the last 3 stays with confirmed dates and status instructions, without querying or transmitting `submissions.response` or `sex`.

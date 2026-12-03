@@ -1,9 +1,23 @@
 'use client';
 
 import React from 'react';
-import { 
-  GripVertical, GitBranch, AlertCircle, ChevronUp, ChevronDown, 
-  Smartphone, Calendar, Clock, UploadCloud, KeyRound, Hash, ShieldCheck 
+import type {
+  DateAvailabilityConfig,
+  DateRuleGroup,
+} from '@/lib/form-engine-utils';
+import {
+  GripVertical,
+  GitBranch,
+  AlertCircle,
+  ChevronUp,
+  ChevronDown,
+  Smartphone,
+  Calendar,
+  Clock,
+  UploadCloud,
+  KeyRound,
+  Hash,
+  ShieldCheck,
 } from 'lucide-react';
 import MarkdownRenderer from '@/components/shared/MarkdownRenderer';
 import { FieldOption } from './ChoicesConfigurator';
@@ -40,6 +54,9 @@ export interface FormField {
   condition?: { match: 'AND' | 'OR'; rules: LogicRule[] };
   is_identity_name?: boolean;
   is_identity_phone?: boolean;
+  dateAvailability?: DateAvailabilityConfig;
+  dateValidation?: DateRuleGroup[];
+  dateRules?: DateRuleGroup[]; // legacy fallback
 }
 
 interface QuestionCanvasItemProps {
@@ -61,6 +78,20 @@ export default function QuestionCanvasItem({
   onSelect,
   onMove,
 }: QuestionCanvasItemProps) {
+  const hasDateAvailability =
+    field.type === 'date' &&
+    Boolean(
+      field.dateAvailability &&
+        (field.dateAvailability.min ||
+          field.dateAvailability.max ||
+          (field.dateAvailability.excludedRanges?.length ?? 0) > 0 ||
+          (field.dateAvailability.excludedWeekdays?.length ?? 0) > 0)
+    );
+
+  const dateValidationRules = field.dateValidation || field.dateRules;
+  const dateValidationCount =
+    field.type === 'date' && dateValidationRules ? dateValidationRules.length : 0;
+
   return (
     <div
       onClick={onSelect}
@@ -68,8 +99,8 @@ export default function QuestionCanvasItem({
         isActive
           ? 'border-indigo-500 bg-indigo-50/10 shadow-xs'
           : isInvalid
-          ? 'border-red-500 bg-red-50/20 hover:border-red-600'
-          : 'border-transparent hover:border-gray-200 hover:bg-gray-50'
+            ? 'border-red-500 bg-red-50/20 hover:border-red-600'
+            : 'border-transparent hover:border-gray-200 hover:bg-gray-50'
       }`}
     >
       {/* BADGES */}
@@ -142,7 +173,8 @@ export default function QuestionCanvasItem({
               field.type === 'info' ? 'text-base text-indigo-900 mb-1' : 'text-sm'
             }`}
           >
-            {field.labelEn} <span className="text-gray-400 font-normal ml-1">/ {field.labelZh}</span>
+            {field.labelEn}{' '}
+            <span className="text-gray-400 font-normal ml-1">/ {field.labelZh}</span>
             {field.type !== 'info' && (
               <span className="font-mono text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded ml-2 font-normal">
                 key: {field.dataKey || '(missing)'}
@@ -153,7 +185,20 @@ export default function QuestionCanvasItem({
                 {field.decimals === 0 ? 'Integer' : `${field.decimals} Decimals`}
               </span>
             )}
-            {field.required && field.type !== 'info' && <span className="text-red-500 ml-1">*</span>}
+            {hasDateAvailability && (
+              <span className="font-mono text-[10px] bg-teal-50 text-teal-700 px-1.5 py-0.5 rounded ml-1 font-semibold border border-teal-200">
+                Availability
+              </span>
+            )}
+            {dateValidationCount > 0 && (
+              <span className="font-mono text-[10px] bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded ml-1 font-semibold border border-indigo-200">
+                {dateValidationCount} Validation Rule
+                {dateValidationCount > 1 ? 's' : ''}
+              </span>
+            )}
+            {field.required && field.type !== 'info' && (
+              <span className="text-red-500 ml-1">*</span>
+            )}
           </label>
           <MarkdownRenderer
             content={field.descriptionEn}
@@ -171,36 +216,65 @@ export default function QuestionCanvasItem({
         {field.type === 'info' ? null : field.type === 'number' ? (
           <div className="relative">
             <Hash className="absolute left-3 top-2.5 w-4 h-4 text-gray-400" />
-            <input 
-              type="number" 
-              disabled 
-              placeholder={field.decimals === 2 ? '0.00' : '0'} 
-              className="w-full pl-10 pr-3 py-2.5 rounded-lg border border-gray-300 bg-white font-mono text-sm" 
+            <input
+              type="number"
+              disabled
+              placeholder={field.decimals === 2 ? '0.00' : '0'}
+              className="w-full pl-10 pr-3 py-2.5 rounded-lg border border-gray-300 bg-white font-mono text-sm"
             />
           </div>
         ) : field.type === 'text' || field.type === 'email' ? (
-          <input type={field.type} disabled placeholder="..." className="w-full px-3 py-2.5 rounded-lg border border-gray-300 bg-white" />
+          <input
+            type={field.type}
+            disabled
+            placeholder="..."
+            className="w-full px-3 py-2.5 rounded-lg border border-gray-300 bg-white"
+          />
         ) : field.type === 'textarea' ? (
-          <textarea disabled rows={3} placeholder="..." className="w-full px-3 py-2.5 rounded-lg border border-gray-300 bg-white" />
+          <textarea
+            disabled
+            rows={3}
+            placeholder="..."
+            className="w-full px-3 py-2.5 rounded-lg border border-gray-300 bg-white"
+          />
         ) : field.type === 'mobile' ? (
           <div className="relative">
             <Smartphone className="absolute left-3 top-2.5 w-4 h-4 text-gray-400" />
-            <input type="tel" disabled placeholder="+852 1234 5678" className="w-full pl-10 pr-3 py-2.5 rounded-lg border border-gray-300 bg-white" />
+            <input
+              type="tel"
+              disabled
+              placeholder="+852 1234 5678"
+              className="w-full pl-10 pr-3 py-2.5 rounded-lg border border-gray-300 bg-white"
+            />
           </div>
         ) : field.type === 'date' ? (
           <div className="relative">
             <Calendar className="absolute left-3 top-2.5 w-4 h-4 text-gray-400" />
-            <input type="date" disabled className="w-full pl-10 pr-3 py-2.5 rounded-lg border border-gray-300 bg-white" />
+            <input
+              type="date"
+              disabled
+              className="w-full pl-10 pr-3 py-2.5 rounded-lg border border-gray-300 bg-white"
+            />
           </div>
         ) : field.type === 'time' ? (
           <div className="flex items-center gap-2 max-w-[200px]">
             <div className="relative flex-1">
               <Clock className="absolute left-3 top-2.5 w-4 h-4 text-gray-400" />
-              <input type="text" disabled placeholder="HH" className="w-full pl-9 pr-2 py-2.5 rounded-lg border border-gray-300 bg-white text-center font-mono text-sm" />
+              <input
+                type="text"
+                disabled
+                placeholder="HH"
+                className="w-full pl-9 pr-2 py-2.5 rounded-lg border border-gray-300 bg-white text-center font-mono text-sm"
+              />
             </div>
             <span className="text-gray-400 font-bold">:</span>
             <div className="flex-1">
-              <input type="text" disabled placeholder="MM" className="w-full px-2 py-2.5 rounded-lg border border-gray-300 bg-white text-center font-mono text-sm" />
+              <input
+                type="text"
+                disabled
+                placeholder="MM"
+                className="w-full px-2 py-2.5 rounded-lg border border-gray-300 bg-white text-center font-mono text-sm"
+              />
             </div>
           </div>
         ) : field.type === 'file' ? (
@@ -211,23 +285,39 @@ export default function QuestionCanvasItem({
           <div className="flex gap-2">
             <div className="relative flex-1">
               <KeyRound className="absolute left-3 top-3 w-4 h-4 text-gray-400" />
-              <input type="text" disabled placeholder="[CODE]-1234-5678" className="w-full pl-10 pr-3 py-2.5 rounded-lg border border-gray-300 bg-white font-mono" />
+              <input
+                type="text"
+                disabled
+                placeholder="[CODE]-1234-5678"
+                className="w-full pl-10 pr-3 py-2.5 rounded-lg border border-gray-300 bg-white font-mono"
+              />
             </div>
-            <button disabled className="px-4 py-2 bg-gray-100 text-gray-400 rounded-lg border border-gray-200">
+            <button
+              disabled
+              className="px-4 py-2 bg-gray-100 text-gray-400 rounded-lg border border-gray-200"
+            >
               Verify
             </button>
           </div>
         ) : field.type === 'select' ? (
-          <select disabled className="w-full px-3 py-2.5 rounded-lg border border-gray-300 bg-white appearance-none">
+          <select
+            disabled
+            className="w-full px-3 py-2.5 rounded-lg border border-gray-300 bg-white appearance-none"
+          >
             <option>Select...</option>
           </select>
         ) : field.type === 'radio' || field.type === 'checkbox' ? (
           <div className="space-y-2">
             {field.options?.map((opt, i) => (
               <div key={i} className="flex items-center">
-                <input type={field.type} disabled className="w-4 h-4 text-indigo-600 border-gray-300" />
+                <input
+                  type={field.type}
+                  disabled
+                  className="w-4 h-4 text-indigo-600 border-gray-300"
+                />
                 <label className="ml-3 text-sm text-gray-700">
-                  {opt.labelEn} <span className="text-gray-400">/ {opt.labelZh}</span>
+                  {opt.labelEn}{' '}
+                  <span className="text-gray-400">/ {opt.labelZh}</span>
                   <span className="font-mono text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded ml-2 font-normal">
                     val: {opt.value}
                   </span>

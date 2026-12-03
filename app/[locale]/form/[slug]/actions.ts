@@ -12,15 +12,23 @@ import {
   generateNumericToken,
 } from '@/lib/applicant-identity';
 import {
+  evaluateDateField,
+  getTodayIsoInTimeZone,
+  shouldShowField,
+} from '@/lib/form-engine-utils';
+import {
+  buildInitialStatusData,
   normalizeStatusConfig,
+  PublicStatusStayRecord,
   resolveApplicantStatusItems,
   ResolvedPublicStatusItem,
 } from '@/lib/status-inquiry';
 
-const getSupabaseAdmin = () => createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+const getSupabaseAdmin = () =>
+  createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  );
 
 /**
  * Resolves an event UUID or raw code string into the canonical uppercase event_code.
@@ -48,7 +56,10 @@ async function resolveEventCode(
 /**
  * Normalizes a raw 8-digit string or full token into [EVENT_CODE]-DDDD-DDDD.
  */
-function normalizeApplicantToken(rawToken: string | undefined | null, eventCode: string): string {
+function normalizeApplicantToken(
+  rawToken: string | undefined | null,
+  eventCode: string
+): string {
   const clean = (rawToken || '').replace(/\s+/g, '').toUpperCase();
   if (!clean) return '';
 
@@ -67,7 +78,7 @@ export async function getPublicForm(slug: string) {
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
     .from('forms')
-    .select('*, events:events!event_id(id, code, title_zh, title_en, status)')
+    .select('*, events:events!event_id(id, code, short_id, slug, title_zh, title_en, status, timezone)')
     .eq('slug', slug)
     .single();
 
@@ -108,7 +119,10 @@ export async function verifyApplicantToken(
     .limit(1);
 
   if (error || !existingSubmissions || existingSubmissions.length === 0) {
-    return { valid: false, message: 'Invalid or expired access token for this event code.' };
+    return {
+      valid: false,
+      message: 'Invalid or expired access token for this event code.',
+    };
   }
 
   return { valid: true, token: cleanToken };
@@ -117,7 +131,7 @@ export async function verifyApplicantToken(
 /**
  * Self-service identity challenge recovery:
  * Recovers an applicant's token using Name and Mobile suffix (last 8 digits).
- * Fails if 0 or >1 non-archived matches are found.
+ * Matches strictly against active anchor rows (applicant_name IS NOT NULL) and fails if 0 or >1 matches exist.
  */
 export async function recoverApplicantToken(params: {
   eventCode: string;
@@ -131,9 +145,9 @@ export async function recoverApplicantToken(params: {
   const isTest = Boolean(params.isTest);
 
   if (!cleanName || !cleanPhone) {
-    return { 
-      success: false, 
-      error: 'Please provide both your full name and an 8+ digit phone number.' 
+    return {
+      success: false,
+      error: 'Please provide both your full name and an 8+ digit phone number.',
     };
   }
 
@@ -161,29 +175,32 @@ export async function recoverApplicantToken(params: {
   }
 
   if (!matches || matches.length === 0) {
-    return { 
-      success: false, 
-      error: 'No matching application found. Please verify your name and phone number.' 
+    return {
+      success: false,
+      error: 'No matching application found. Please verify your name and phone number.',
     };
   }
 
   if (matches.length > 1) {
-    return { 
-      success: false, 
-      error: 'Multiple active applications found with these details. Please contact the organizers directly.' 
+    return {
+      success: false,
+      error:
+        'Multiple active applications found with these details. Please contact the organizers directly.',
     };
   }
 
-  return { 
-    success: true, 
-    token: matches[0].applicant_token 
+  return {
+    success: true,
+    token: matches[0].applicant_token,
   };
 }
 
 /**
- * Submits public form record scoped to event_code, records the raw locale code,
- * populates identity anchors, provisions 8-digit numeric magic tokens, and returns
- * the committed response JSONB for success screen interpolation.
+ * Submits a public form record:
+ * 1. Validates composable dateRules strictly in the linked event's IANA timezone
+ * 2. Supports returning-guest inline applicant_token reuse on non-followup forms
+ *    while forcing returning rows' anchor columns to NULL (1 active anchor per token)
+ * 3. Atomically initializes `submissions.status_data` from `status_config`
  */
 export async function submitPublicForm(payload: {
   form_id: string;
@@ -196,66 +213,148 @@ export async function submitPublicForm(payload: {
 }) {
   const supabase = getSupabaseAdmin();
   const isTest = Boolean(payload.is_test);
+  const isZh = payload.locale !== 'en';
 
-  // 1. Resolve canonical event code
-  const resolvedCode = await resolveEventCode(
-    supabase,
-    payload.event_id,
-    payload.interim_event_code || 'MMC'
-  );
+  // 1. Load authoritative form schema, status_config, module_scope, and linked event timezone
+  const { data: formRecord, error: formError } = await supabase
+    .from('forms')
+    .select(
+      'id, event_id, schema, is_followup, status, status_config, module_scope, events:events!event_id(code, timezone)'
+    )
+    .eq('id', payload.form_id)
+    .single();
 
-  // 2. Resolve token (normalize existing or generate new 8-digit numeric token)
-  let activeToken = normalizeApplicantToken(payload.applicant_token, resolvedCode) || undefined;
+  if (formError || !formRecord) {
+    throw new Error('Form not found.');
+  }
 
-  if (activeToken) {
-    const { data: existingSubmissions, error: tokenError } = await supabase
+  if (!isTest && formRecord.status !== 'open') {
+    throw new Error('This form is not currently accepting submissions.');
+  }
+
+  const linkedEvent = Array.isArray(formRecord.events)
+    ? formRecord.events[0]
+    : formRecord.events;
+
+  const resolvedCode =
+    linkedEvent?.code?.trim().toUpperCase() ||
+    (await resolveEventCode(
+      supabase,
+      formRecord.event_id || payload.event_id,
+      payload.interim_event_code || 'MMC'
+    ));
+
+  const eventTimezone = linkedEvent?.timezone || 'Asia/Hong_Kong';
+  const todayIso = getTodayIsoInTimeZone(eventTimezone);
+
+  // 2. Reconstruct visible fields & enforce server-side composable date rules
+  const fields: any[] = Array.isArray(formRecord.schema?.fields)
+    ? formRecord.schema.fields
+    : [];
+  const rawAnswers =
+    payload.answers && typeof payload.answers === 'object' ? payload.answers : {};
+  const visibleAnswers: Record<string, any> = {};
+  const visibleFields: any[] = [];
+
+  for (const field of fields) {
+    const visible = shouldShowField(field, visibleAnswers);
+    if (visible) {
+      visibleFields.push(field);
+      if (field.dataKey) {
+        visibleAnswers[field.dataKey] = rawAnswers[field.dataKey];
+      }
+    }
+  }
+
+  for (const field of visibleFields) {
+    if (field.type === 'date' && field.dataKey) {
+      const val = visibleAnswers[field.dataKey];
+      const check = evaluateDateField(val, field, visibleAnswers, todayIso);
+      if (!check.valid) {
+        const fieldLabel = isZh
+          ? field.labelZh || field.labelEn || field.dataKey
+          : field.labelEn || field.labelZh || field.dataKey;
+        const msg = isZh ? check.errorZh : check.errorEn;
+        throw new Error(`DATE_RULE:${fieldLabel}: ${msg}`);
+      }
+    }
+  }
+
+  // 3. Detect inline applicant_token reuse (non-followup forms) or pre-gate token (followup forms)
+  const visibleTokenField = visibleFields.find((f: any) => f.type === 'applicant_token');
+  const rawInlineToken = visibleTokenField
+    ? visibleAnswers[visibleTokenField.dataKey]
+    : undefined;
+
+  const rawIncomingToken = formRecord.is_followup
+    ? payload.applicant_token
+    : rawInlineToken || payload.applicant_token;
+
+  const normalizedIncomingToken = normalizeApplicantToken(rawIncomingToken, resolvedCode);
+  const isReusingExistingToken = Boolean(normalizedIncomingToken);
+
+  let activeToken: string;
+
+  if (isReusingExistingToken) {
+    let tokenQuery = supabase
       .from('submissions')
-      .select('id, is_test')
-      .eq('applicant_token', activeToken)
+      .select('id')
+      .eq('applicant_token', normalizedIncomingToken)
       .eq('event_code', resolvedCode)
       .eq('is_archived', false)
-      .eq('is_test', isTest)
-      .limit(1);
+      .eq('is_test', isTest);
+
+    // For lodge forms, returning guests must match an active anchor row
+    if (formRecord.module_scope === 'lodge' && !formRecord.is_followup) {
+      tokenQuery = tokenQuery
+        .not('applicant_name', 'is', null)
+        .neq('applicant_name', '');
+    }
+
+    const { data: existingSubmissions, error: tokenError } = await tokenQuery.limit(1);
 
     if (tokenError || !existingSubmissions || existingSubmissions.length === 0) {
       throw new Error('Invalid or expired access token for this event code.');
     }
+
+    activeToken = normalizedIncomingToken;
   } else {
+    if (formRecord.is_followup) {
+      throw new Error('Invalid or expired access token for this event code.');
+    }
     activeToken = generateNumericToken(resolvedCode);
   }
 
-  // 3. Resolve identity anchors from form schema (only for initial application forms)
-  const { data: formRecord } = await supabase
-    .from('forms')
-    .select('schema, is_followup')
-    .eq('id', payload.form_id)
-    .single();
-
+  // 4. Resolve identity anchors ONLY for first-time initial submissions (never for returning/followup rows)
   let applicantName: string | null = null;
   let applicantPhoneSuffix: string | null = null;
 
-  if (!formRecord?.is_followup) {
-    const fields = formRecord?.schema?.fields || [];
-    const nameField = fields.find((f: any) => f.is_identity_name);
-    const phoneField = fields.find((f: any) => f.is_identity_phone);
+  if (!formRecord.is_followup && !isReusingExistingToken) {
+    const nameField = visibleFields.find((f: any) => f.is_identity_name);
+    const phoneField = visibleFields.find((f: any) => f.is_identity_phone);
 
-    const rawName = nameField ? payload.answers[nameField.dataKey] : null;
-    const rawPhone = phoneField ? payload.answers[phoneField.dataKey] : null;
+    const rawName = nameField ? visibleAnswers[nameField.dataKey] : null;
+    const rawPhone = phoneField ? visibleAnswers[phoneField.dataKey] : null;
 
     applicantName = canonicalizeApplicantName(rawName) || null;
     applicantPhoneSuffix = canonicalizePhoneSuffix(rawPhone) || null;
   }
 
-  // 4. Ingest submission record with original locale code and return committed response
+  // 5. Atomically initialize operational status_data from status_config
+  const statusConfig = normalizeStatusConfig(formRecord.status_config);
+  const initialStatusData = buildInitialStatusData(statusConfig, visibleAnswers);
+
+  // 6. Insert submission and return committed response JSONB
   const { data: insertedSubmission, error: insertError } = await supabase
     .from('submissions')
     .insert([
       {
-        form_id: payload.form_id,
-        event_id: payload.event_id,
+        form_id: formRecord.id,
+        event_id: formRecord.event_id || payload.event_id,
         event_code: resolvedCode,
         locale: payload.locale ?? null,
-        response: payload.answers,
+        response: visibleAnswers,
+        status_data: initialStatusData,
         applicant_token: activeToken,
         applicant_name: applicantName,
         applicant_phone_suffix: applicantPhoneSuffix,
@@ -274,13 +373,14 @@ export async function submitPublicForm(payload: {
   return {
     success: true,
     applicant_token: insertedSubmission?.applicant_token || activeToken,
-    response: (insertedSubmission?.response as Record<string, any>) || payload.answers,
+    response:
+      (insertedSubmission?.response as Record<string, any>) || visibleAnswers,
   };
 }
 
 export async function getPresignedUploadUrl(
-  fileName: string, 
-  contentType: string, 
+  fileName: string,
+  contentType: string,
   isTest: boolean = false
 ) {
   try {
@@ -305,10 +405,10 @@ export async function getPresignedUploadUrl(
 }
 
 /**
- * Stateless, Zero-PII Application Status Inquiry:
- * Authenticates the applicant via Token OR Full Name + Mobile Suffix (8 digits),
- * queries ONLY applicant_token and status_data (never submissions.response),
- * and returns the resolved status badges and Markdown instructions.
+ * Stateless, Zero-PII Application Status Inquiry (Multi-Stay Ready):
+ * Step 1: Authenticate via Application Code OR Name + Mobile Suffix-8 (anchor rows only).
+ * Step 2: Fetch up to `status_config.historyLimit` newest non-archived stays for that token,
+ * selecting ONLY applicant_token, created_at, and status_data (never submissions.response).
  */
 export async function inquireApplicantStatus(params: {
   formId: string;
@@ -321,8 +421,15 @@ export async function inquireApplicantStatus(params: {
 }): Promise<{
   success: boolean;
   applicantToken?: string;
+  historyLimit?: number;
+  records?: PublicStatusStayRecord[];
   items?: ResolvedPublicStatusItem[];
-  errorCode?: 'invalid_token' | 'missing_identity' | 'not_found' | 'multiple_matches' | 'disabled';
+  errorCode?:
+    | 'invalid_token'
+    | 'missing_identity'
+    | 'not_found'
+    | 'multiple_matches'
+    | 'disabled';
 }> {
   const supabase = getSupabaseAdmin();
   const isTest = Boolean(params.isTest);
@@ -349,9 +456,8 @@ export async function inquireApplicantStatus(params: {
     params.eventCode || formRecord.schema?.interimEventCode || 'MMC'
   );
 
-  // 2. Resolve submission strictly selecting ONLY applicant_token and status_data
-  let matchedSubmission: { applicant_token: string; status_data: Record<string, any> } | null =
-    null;
+  // 2. Step 1: Resolve verified applicant_token (Zero-PII)
+  let resolvedToken: string | null = null;
 
   if (params.mode === 'token') {
     const cleanToken = normalizeApplicantToken(params.token, targetCode);
@@ -361,19 +467,18 @@ export async function inquireApplicantStatus(params: {
 
     const { data: rows, error } = await supabase
       .from('submissions')
-      .select('applicant_token, status_data')
+      .select('applicant_token')
       .eq('form_id', formRecord.id)
       .eq('event_code', targetCode)
       .eq('applicant_token', cleanToken)
       .eq('is_archived', false)
       .eq('is_test', isTest)
-      .order('created_at', { ascending: false })
       .limit(1);
 
     if (error || !rows || rows.length === 0) {
       return { success: false, errorCode: 'invalid_token' };
     }
-    matchedSubmission = rows[0] as any;
+    resolvedToken = rows[0].applicant_token;
   } else {
     const cleanName = canonicalizeApplicantName(params.name || '');
     const cleanPhone = canonicalizePhoneSuffix(params.phone || '');
@@ -384,7 +489,7 @@ export async function inquireApplicantStatus(params: {
 
     const { data: matches, error } = await supabase
       .from('submissions')
-      .select('applicant_token, status_data')
+      .select('applicant_token')
       .eq('form_id', formRecord.id)
       .eq('event_code', targetCode)
       .eq('applicant_name', cleanName)
@@ -400,26 +505,51 @@ export async function inquireApplicantStatus(params: {
       return { success: false, errorCode: 'not_found' };
     }
 
-    if (matches.length > 1) {
+    const distinctTokens = Array.from(
+      new Set(matches.map((m) => m.applicant_token).filter(Boolean))
+    );
+    if (distinctTokens.length !== 1 || matches.length > 1) {
       return { success: false, errorCode: 'multiple_matches' };
     }
 
-    matchedSubmission = matches[0] as any;
+    resolvedToken = distinctTokens[0] as string;
   }
 
-  if (!matchedSubmission) {
+  if (!resolvedToken) {
     return { success: false, errorCode: 'not_found' };
   }
 
-  const resolvedItems = resolveApplicantStatusItems(
-    statusConfig,
-    matchedSubmission.status_data,
-    matchedSubmission.applicant_token || ''
-  );
+  // 3. Step 2: Fetch up to `historyLimit` newest stays (strictly ZERO submissions.response)
+  const limit = Math.max(1, statusConfig.historyLimit ?? 1);
+  const { data: stayRows, error: staysError } = await supabase
+    .from('submissions')
+    .select('applicant_token, created_at, status_data')
+    .eq('form_id', formRecord.id)
+    .eq('event_code', targetCode)
+    .eq('applicant_token', resolvedToken)
+    .eq('is_archived', false)
+    .eq('is_test', isTest)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (staysError || !stayRows || stayRows.length === 0) {
+    return { success: false, errorCode: 'not_found' };
+  }
+
+  const records: PublicStatusStayRecord[] = stayRows.map((row: any) => ({
+    createdAt: row.created_at,
+    items: resolveApplicantStatusItems(
+      statusConfig,
+      row.status_data,
+      resolvedToken!
+    ),
+  }));
 
   return {
     success: true,
-    applicantToken: matchedSubmission.applicant_token || '',
-    items: resolvedItems,
+    applicantToken: resolvedToken,
+    historyLimit: limit,
+    records,
+    items: records[0]?.items || [],
   };
 }

@@ -403,3 +403,320 @@ export function interpolateSuccessPreviewMarkdown(
     return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md text-xs font-mono font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 align-baseline">{{${key}}} <span class="font-sans font-normal text-indigo-500">(${safeLabel})</span></span>`;
   });
 }
+
+// ============================================================================
+// Two-Tier Event-Timezone Date Engine (Ticket 28)
+// Type 1: dateAvailability (selectable dates in picker)
+// Type 2: dateValidation   (cross-field parameter rules; disables Submit)
+// ============================================================================
+
+export type DateAvailabilityBound =
+  | { kind: 'today'; offsetDays?: number }
+  | { kind: 'fixed'; date: string };
+
+export interface DateExclusionRange {
+  id: string;
+  start: string; // ISO YYYY-MM-DD (inclusive)
+  end: string;   // ISO YYYY-MM-DD (inclusive; same as start for single date)
+}
+
+export interface DateAvailabilityConfig {
+  min?: DateAvailabilityBound;
+  max?: DateAvailabilityBound;
+  excludedRanges?: DateExclusionRange[];
+  excludedWeekdays?: number[]; // 0 = Sun .. 6 = Sat
+}
+
+export type DateBoundRef =
+  | { kind: 'today'; offsetDays?: number }
+  | { kind: 'fixed'; date: string }
+  | { kind: 'field'; dataKey: string; offsetDays?: number };
+
+export interface DatePredicate {
+  op: '>' | '>=' | '<' | '<=';
+  ref: DateBoundRef;
+}
+
+export interface DateRuleGroup {
+  id: string;
+  match: 'all' | 'any';
+  predicates: DatePredicate[];
+  errorZh?: string;
+  errorEn?: string;
+}
+
+export interface DateRuleEvaluationResult {
+  valid: boolean;
+  reason?: 'invalid_format' | 'unavailable' | 'validation_rule';
+  failedGroup?: DateRuleGroup;
+  errorZh?: string;
+  errorEn?: string;
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidIsoDate(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!ISO_DATE_RE.test(trimmed)) return false;
+  const [y, m, d] = trimmed.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() + 1 === m &&
+    dt.getUTCDate() === d
+  );
+}
+
+/**
+ * Returns today's calendar date (YYYY-MM-DD) strictly in the linked event's IANA timezone,
+ * completely disregarding the user's browser or local timezone.
+ */
+export function getTodayIsoInTimeZone(
+  timeZone: string = 'Asia/Hong_Kong',
+  now: Date = new Date()
+): string {
+  const safeTz = (timeZone || 'Asia/Hong_Kong').trim() || 'Asia/Hong_Kong';
+  try {
+    const formatted = new Intl.DateTimeFormat('en-CA', {
+      timeZone: safeTz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+    if (ISO_DATE_RE.test(formatted)) return formatted;
+  } catch {
+    // Fallback to Hong Kong timezone if an invalid IANA string is configured
+  }
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Hong_Kong',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+/**
+ * Pure UTC-midnight calendar day arithmetic (zero DST drift).
+ */
+export function addDaysToIsoDate(isoDate: string, offsetDays: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const safeOffset = Number.isFinite(offsetDays) ? Math.trunc(offsetDays) : 0;
+  const dt = new Date(Date.UTC(y, m - 1, d + safeOffset));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+/**
+ * Returns day of week (0 = Sun .. 6 = Sat) for an ISO YYYY-MM-DD string.
+ */
+export function getIsoWeekday(isoDate: string): number {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+function resolveAvailabilityBound(
+  bound: DateAvailabilityBound | undefined,
+  todayIso: string
+): string | null {
+  if (!bound) return null;
+  if (bound.kind === 'today') {
+    if (!isValidIsoDate(todayIso)) return null;
+    return addDaysToIsoDate(todayIso, bound.offsetDays ?? 0);
+  }
+  if (bound.kind === 'fixed') {
+    return isValidIsoDate(bound.date) ? bound.date.trim() : null;
+  }
+  return null;
+}
+
+export function resolveAvailabilityWindow(
+  availability: DateAvailabilityConfig | undefined,
+  todayIso: string
+): { minDate: string | null; maxDate: string | null } {
+  if (!availability) return { minDate: null, maxDate: null };
+  return {
+    minDate: resolveAvailabilityBound(availability.min, todayIso),
+    maxDate: resolveAvailabilityBound(availability.max, todayIso),
+  };
+}
+
+/**
+ * Type 1 evaluator: determines whether a calendar date is selectable in the picker.
+ */
+export function isDateAvailable(
+  isoDate: string,
+  availability: DateAvailabilityConfig | undefined,
+  todayIso: string
+): boolean {
+  if (!isValidIsoDate(isoDate)) return false;
+  if (!availability) return true;
+
+  const { minDate, maxDate } = resolveAvailabilityWindow(availability, todayIso);
+  if (minDate && isoDate < minDate) return false;
+  if (maxDate && isoDate > maxDate) return false;
+
+  if (
+    Array.isArray(availability.excludedWeekdays) &&
+    availability.excludedWeekdays.length > 0
+  ) {
+    const weekday = getIsoWeekday(isoDate);
+    if (availability.excludedWeekdays.includes(weekday)) return false;
+  }
+
+  if (Array.isArray(availability.excludedRanges)) {
+    for (const range of availability.excludedRanges) {
+      const start = isValidIsoDate(range.start) ? range.start.trim() : null;
+      const end = isValidIsoDate(range.end) ? range.end.trim() : start;
+      if (!start || !end) continue;
+      const [lo, hi] = start <= end ? [start, end] : [end, start];
+      if (isoDate >= lo && isoDate <= hi) return false;
+    }
+  }
+
+  return true;
+}
+
+function resolveDateBoundRef(
+  ref: DateBoundRef,
+  allValues: Record<string, unknown>,
+  todayIso: string
+): string | null {
+  if (!ref) return null;
+  if (ref.kind === 'today') {
+    if (!isValidIsoDate(todayIso)) return null;
+    return addDaysToIsoDate(todayIso, ref.offsetDays ?? 0);
+  }
+  if (ref.kind === 'fixed') {
+    return isValidIsoDate(ref.date) ? ref.date.trim() : null;
+  }
+  if (ref.kind === 'field') {
+    const raw = allValues?.[ref.dataKey];
+    if (!isValidIsoDate(raw)) return null;
+    return addDaysToIsoDate(raw.trim(), ref.offsetDays ?? 0);
+  }
+  return null;
+}
+
+function compareIsoDate(
+  value: string,
+  op: DatePredicate['op'],
+  target: string
+): boolean {
+  switch (op) {
+    case '>':
+      return value > target;
+    case '>=':
+      return value >= target;
+    case '<':
+      return value < target;
+    case '<=':
+      return value <= target;
+    default:
+      return true;
+  }
+}
+
+/**
+ * Type 2 evaluator: checks structured cross-field parameter validation clauses.
+ * Gracefully skips `field` predicates when the referenced field is still blank.
+ */
+export function evaluateDateValidation(
+  value: string | null | undefined,
+  rules: DateRuleGroup[] | undefined,
+  allValues: Record<string, unknown>,
+  todayIso: string
+): DateRuleEvaluationResult {
+  if (!rules || rules.length === 0) return { valid: true };
+  if (!value || !String(value).trim()) return { valid: true };
+
+  const trimmed = String(value).trim();
+  if (!isValidIsoDate(trimmed)) {
+    return {
+      valid: false,
+      reason: 'invalid_format',
+      errorZh: '請輸入有效的日期。',
+      errorEn: 'Please enter a valid date.',
+    };
+  }
+
+  for (const group of rules) {
+    const predicates = Array.isArray(group.predicates) ? group.predicates : [];
+    if (predicates.length === 0) continue;
+
+    const evaluated: boolean[] = [];
+    for (const pred of predicates) {
+      const target = resolveDateBoundRef(pred.ref, allValues, todayIso);
+      if (target === null) continue;
+      evaluated.push(compareIsoDate(trimmed, pred.op, target));
+    }
+
+    if (evaluated.length === 0) continue;
+
+    const groupPassed =
+      group.match === 'any'
+        ? evaluated.some(Boolean)
+        : evaluated.every(Boolean);
+
+    if (!groupPassed) {
+      return {
+        valid: false,
+        reason: 'validation_rule',
+        failedGroup: group,
+        errorZh:
+          group.errorZh?.trim() || '所選日期不符合規定範圍，請重新選擇。',
+        errorEn:
+          group.errorEn?.trim() ||
+          'The selected date does not meet the required constraints.',
+      };
+    }
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Combined evaluator enforced identically on both client and server:
+ * 1) Validates ISO format
+ * 2) Enforces Type 1 `dateAvailability`
+ * 3) Enforces Type 2 `dateValidation` (falls back to legacy `dateRules` if present)
+ */
+export function evaluateDateField(
+  value: string | null | undefined,
+  field: {
+    dateAvailability?: DateAvailabilityConfig;
+    dateValidation?: DateRuleGroup[];
+    dateRules?: DateRuleGroup[];
+  },
+  allValues: Record<string, unknown>,
+  todayIso: string
+): DateRuleEvaluationResult {
+  if (!value || !String(value).trim()) return { valid: true };
+
+  const trimmed = String(value).trim();
+  if (!isValidIsoDate(trimmed)) {
+    return {
+      valid: false,
+      reason: 'invalid_format',
+      errorZh: '請輸入有效的日期。',
+      errorEn: 'Please enter a valid date.',
+    };
+  }
+
+  if (
+    field.dateAvailability &&
+    !isDateAvailable(trimmed, field.dateAvailability, todayIso)
+  ) {
+    return {
+      valid: false,
+      reason: 'unavailable',
+      errorZh: '此日期暫不開放選擇，請另選其他日期。',
+      errorEn: 'This date is not available for selection. Please choose another date.',
+    };
+  }
+
+  const validationRules = field.dateValidation || field.dateRules;
+  return evaluateDateValidation(trimmed, validationRules, allValues, todayIso);
+}

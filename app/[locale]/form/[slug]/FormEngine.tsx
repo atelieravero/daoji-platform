@@ -17,6 +17,8 @@ import {
   formatTokenBodyDisplay,
   buildFullToken,
   shouldShowField,
+  evaluateDateField,
+  getTodayIsoInTimeZone,
 } from '@/lib/form-engine-utils';
 import FormPreGateScreen from '@/components/public/form/FormPreGateScreen';
 import FormSuccessScreen from '@/components/public/form/FormSuccessScreen';
@@ -40,6 +42,9 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
 
   const [form] = useState<any>(initialForm);
   const eventCode = form?.events?.code || form?.schema?.interimEventCode || 'MMC';
+
+  const eventTimezone = form?.events?.timezone || 'Asia/Hong_Kong';
+  const todayIso = getTodayIsoInTimeZone(eventTimezone);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -75,12 +80,14 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
   const formStorageKey = `daoji_form_draft_${form.id}`;
   const formSuccessKey = `daoji_form_success_${form.id}`;
 
-  const isStandalone = form?.schema?.isStandalone || searchParams.get('standalone') === 'true';
+  const isStandalone =
+    form?.schema?.isStandalone || searchParams.get('standalone') === 'true';
 
   const handleInputChange = (dataKey: string, value: any) => {
     setAnswers((prev) => {
       const updatedAnswers = { ...prev, [dataKey]: value };
-      if (formStorageKey) sessionStorage.setItem(formStorageKey, JSON.stringify(updatedAnswers));
+      if (formStorageKey)
+        sessionStorage.setItem(formStorageKey, JSON.stringify(updatedAnswers));
       return updatedAnswers;
     });
   };
@@ -190,7 +197,10 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
 
     const fullToken = buildFullToken(eventCode, digits);
     handleInputChange(dataKey, fullToken);
-    setInlineTokens((prev) => ({ ...prev, [dataKey]: { verifying: true, verified: false, error: null } }));
+    setInlineTokens((prev) => ({
+      ...prev,
+      [dataKey]: { verifying: true, verified: false, error: null },
+    }));
     try {
       const res = await verifyApplicantToken(fullToken, form.event_id, isTest);
       if (res.valid) {
@@ -214,11 +224,18 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
     if (file.size > 10 * 1024 * 1024) {
       setUploadStates((prev) => ({
         ...prev,
-        [dataKey]: { isUploading: false, progress: 0, error: (t as any).fileSizeLimit },
+        [dataKey]: {
+          isUploading: false,
+          progress: 0,
+          error: (t as any).fileSizeLimit,
+        },
       }));
       return;
     }
-    setUploadStates((prev) => ({ ...prev, [dataKey]: { isUploading: true, progress: 0, error: undefined } }));
+    setUploadStates((prev) => ({
+      ...prev,
+      [dataKey]: { isUploading: true, progress: 0, error: undefined },
+    }));
 
     try {
       const res = await getPresignedUploadUrl(file.name, file.type, isTest);
@@ -233,31 +250,61 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
           if (e.lengthComputable) {
             setUploadStates((prev) => ({
               ...prev,
-              [dataKey]: { isUploading: true, progress: Math.round((e.loaded / e.total) * 100) },
+              [dataKey]: {
+                isUploading: true,
+                progress: Math.round((e.loaded / e.total) * 100),
+              },
             }));
           }
         };
         xhr.onload = () => {
           if (xhr.status >= 200 && xhr.status < 300) resolve(true);
-          else reject(new Error(`Upload rejected by bucket (Status: ${xhr.status})`));
+          else
+            reject(new Error(`Upload rejected by bucket (Status: ${xhr.status})`));
         };
-        xhr.onerror = () => reject(new Error('Upload blocked by Network disruption.'));
+        xhr.onerror = () =>
+          reject(new Error('Upload blocked by Network disruption.'));
         xhr.send(file);
       });
 
       handleInputChange(dataKey, res.fileKey);
-      setUploadStates((prev) => ({ ...prev, [dataKey]: { isUploading: false, progress: 100 } }));
+      setUploadStates((prev) => ({
+        ...prev,
+        [dataKey]: { isUploading: false, progress: 100 },
+      }));
     } catch (err: any) {
-      setUploadStates((prev) => ({ ...prev, [dataKey]: { isUploading: false, progress: 0, error: err.message } }));
+      setUploadStates((prev) => ({
+        ...prev,
+        [dataKey]: { isUploading: false, progress: 0, error: err.message },
+      }));
     }
   };
 
   const activeAnswers: Record<string, any> = {};
   const visibleFields = (form?.schema?.fields || []).filter((field: any) => {
     const isVisible = shouldShowField(field, activeAnswers);
-    if (isVisible && field.dataKey) activeAnswers[field.dataKey] = answers[field.dataKey];
+    if (isVisible && field.dataKey)
+      activeAnswers[field.dataKey] = answers[field.dataKey];
     return isVisible;
   });
+
+  const dateFieldErrors: Record<string, string> = {};
+  for (const f of visibleFields) {
+    if (f.type === 'date' && f.dataKey) {
+      const check = evaluateDateField(
+        activeAnswers[f.dataKey],
+        f,
+        activeAnswers,
+        todayIso
+      );
+      if (!check.valid) {
+        dateFieldErrors[f.dataKey] =
+          (locale === 'zh' ? check.errorZh : check.errorEn) ||
+          (locale === 'zh' ? '日期無效。' : 'Invalid date.');
+      }
+    }
+  }
+  const hasDateValidationError = Object.keys(dateFieldErrors).length > 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -298,9 +345,16 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
           return;
         }
       }
+
+      if (f.type === 'date' && f.dataKey && dateFieldErrors[f.dataKey]) {
+        setErrorMessage(`${fieldLabel}: ${dateFieldErrors[f.dataKey]}`);
+        return;
+      }
     }
 
-    const tokenFields = visibleFields.filter((f: any) => f.type === 'applicant_token');
+    const tokenFields = visibleFields.filter(
+      (f: any) => f.type === 'applicant_token'
+    );
     for (const f of tokenFields) {
       const digits = extractTokenDigits(activeAnswers[f.dataKey], eventCode);
       const isFilled = digits.length > 0;
@@ -311,13 +365,18 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
       }
     }
 
-    const inlineTokenVal = tokenFields.length > 0 ? activeAnswers[tokenFields[0].dataKey] : undefined;
+    const inlineTokenVal =
+      tokenFields.length > 0 ? activeAnswers[tokenFields[0].dataKey] : undefined;
     setIsSubmitting(true);
     setErrorMessage(null);
 
     try {
-      const rawTokenVal = form.is_followup ? validatedToken || undefined : token || inlineTokenVal || undefined;
-      const applicantToken = rawTokenVal ? rawTokenVal.replace(/\s+/g, '').toUpperCase() : undefined;
+      const rawTokenVal = form.is_followup
+        ? validatedToken || undefined
+        : token || inlineTokenVal || undefined;
+      const applicantToken = rawTokenVal
+        ? rawTokenVal.replace(/\s+/g, '').toUpperCase()
+        : undefined;
 
       const response = await submitPublicForm({
         form_id: form.id,
@@ -332,7 +391,8 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
       const resolvedToken = response.applicant_token || applicantToken || null;
 
       const committedAnswers =
-        (response as any).response && typeof (response as any).response === 'object'
+        (response as any).response &&
+        typeof (response as any).response === 'object'
           ? (response as any).response
           : activeAnswers;
 
@@ -353,7 +413,15 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
       setIsSubmitted(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
-      setErrorMessage(err.message?.includes('Invalid or expired') ? t.invalidToken : t.submissionFailed);
+      if (err.message?.startsWith('DATE_RULE:')) {
+        setErrorMessage(err.message.replace(/^DATE_RULE:/, ''));
+      } else {
+        setErrorMessage(
+          err.message?.includes('Invalid or expired')
+            ? t.invalidToken
+            : t.submissionFailed
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -391,7 +459,11 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
   const renderScreen = () => {
     if (form.status === 'draft' && !isTest) {
       return (
-        <div className={`min-h-screen flex items-center justify-center text-ink-muted font-medium ${isTest ? 'bg-surface-test' : 'bg-surface-base'}`}>
+        <div
+          className={`min-h-screen flex items-center justify-center text-ink-muted font-medium ${
+            isTest ? 'bg-surface-test' : 'bg-surface-base'
+          }`}
+        >
           {t.notFound}
         </div>
       );
@@ -399,7 +471,11 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
 
     if (form.status === 'closed') {
       return (
-        <div className={`min-h-screen flex items-center justify-center px-4 ${isTest ? 'bg-surface-test' : 'bg-surface-base'}`}>
+        <div
+          className={`min-h-screen flex items-center justify-center px-4 ${
+            isTest ? 'bg-surface-test' : 'bg-surface-base'
+          }`}
+        >
           <div className="max-w-md w-full bg-surface-card p-8 rounded-2xl shadow-xs border border-surface-dark text-center">
             <AlertCircle className="w-12 h-12 text-status-warning mx-auto mb-4" />
             <h1 className="text-xl font-bold text-ink-primary">{t.formClosed}</h1>
@@ -451,7 +527,11 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
         : form.schema?.subtitleEn || form.schema?.subtitleZh || '';
 
     return (
-      <div className={`min-h-screen py-12 px-4 sm:px-6 font-sans transition-colors ${isTest ? 'bg-surface-test' : 'bg-surface-base'}`}>
+      <div
+        className={`min-h-screen py-12 px-4 sm:px-6 font-sans transition-colors ${
+          isTest ? 'bg-surface-test' : 'bg-surface-base'
+        }`}
+      >
         <div className="max-w-2xl mx-auto">
           {isTest && (
             <div className="mb-6 bg-amber-50 border-2 border-amber-300 text-amber-900 px-5 py-4 rounded-2xl text-sm font-bold flex items-center shadow-lg">
@@ -491,6 +571,10 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
                 locale={locale}
                 eventCode={eventCode}
                 value={activeAnswers[field.dataKey]}
+                todayIso={todayIso}
+                dateError={
+                  field.dataKey ? dateFieldErrors[field.dataKey] || null : null
+                }
                 t={t as Record<string, any>}
                 tokenState={inlineTokens[field.dataKey]}
                 uploadState={uploadStates[field.dataKey]}
@@ -524,11 +608,15 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
 
             <button
               type="submit"
-              disabled={isSubmitting}
-              className="w-full py-3.5 mt-4 bg-primary hover:bg-primary-hover active:bg-primary-active text-white font-semibold text-sm rounded-xl shadow-xs transition-colors focus:ring-2 focus:ring-primary/40 focus:ring-offset-2 focus:outline-none disabled:opacity-50 flex items-center justify-center cursor-pointer"
+              disabled={isSubmitting || hasDateValidationError}
+              className="w-full py-3.5 mt-4 bg-primary hover:bg-primary-hover active:bg-primary-active text-white font-semibold text-sm rounded-xl shadow-xs transition-colors focus:ring-2 focus:ring-primary/40 focus:ring-offset-2 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer"
             >
               {isSubmitting && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
-              {isSubmitting ? t.submitting : isTest ? t.submitTest || 'Submit Form (Test Data)' : t.submit}
+              {isSubmitting
+                ? t.submitting
+                : isTest
+                  ? t.submitTest || 'Submit Form (Test Data)'
+                  : t.submit}
             </button>
           </form>
         </div>
@@ -552,7 +640,9 @@ export default function FormEngine({ initialForm, locale }: FormEngineProps) {
         isTest={isTest}
         t={t as Record<string, any>}
         onClose={() => setShowRecoveryModal(false)}
-        onRecovered={(recoveredToken) => applyVerifiedToken(recoveredToken, recoveryTargetKey)}
+        onRecovered={(recoveredToken) =>
+          applyVerifiedToken(recoveredToken, recoveryTargetKey)
+        }
       />
     </>
   );
