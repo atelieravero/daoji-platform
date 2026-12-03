@@ -275,7 +275,7 @@ export default function PublicShell({
     <PublicShellContext.Provider value={{ isStandalone, setIsStandalone }}>
       <div
         className={`min-h-screen flex flex-col bg-surface-base font-sans text-stone-800 selection:bg-surface-dark selection:text-primary ${
-          hasActiveAudio ? 'pb-24' : ''
+          hasActiveAudio && !isStandalone ? 'pb-24' : ''
         }`}
       >
         {!isStandalone && (

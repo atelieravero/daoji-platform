@@ -31,7 +31,12 @@ export default function StandaloneNotifier({
         Suppresses header, footer, and nav on first paint before React hydrates.
       */}
       <style>{`
-        header, footer, nav { display: none !important; }
+        header,
+        footer,
+        nav,
+        [data-global-audio-bar] {
+          display: none !important;
+        }
       `}</style>
 
       {locale && (

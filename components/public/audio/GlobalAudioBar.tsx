@@ -1,7 +1,9 @@
+// components/public/audio/GlobalAudioBar.tsx
 'use client';
 
-import React from 'react';
+import React, { Suspense } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   Play,
   Pause,
@@ -25,7 +27,8 @@ interface GlobalAudioBarProps {
   locale: string;
 }
 
-export default function GlobalAudioBar({ locale }: GlobalAudioBarProps) {
+function GlobalAudioBarInner({ locale }: GlobalAudioBarProps) {
+  const searchParams = useSearchParams();
   const t = useTranslations('Player');
   const {
     queue,
@@ -48,7 +51,9 @@ export default function GlobalAudioBar({ locale }: GlobalAudioBarProps) {
     clearQueue,
   } = useAudioPlayer();
 
-  if (!currentTrack) return null;
+  if (searchParams.get('standalone') === 'true' || !currentTrack) {
+    return null;
+  }
 
   const title = resolveBilingualText(
     locale,
@@ -60,12 +65,14 @@ export default function GlobalAudioBar({ locale }: GlobalAudioBarProps) {
     currentTrack.speakerZh,
     currentTrack.speakerEn
   );
-  const safeDuration = duration > 0 ? duration : currentTrack.durationSeconds || 0;
+  const safeDuration =
+    duration > 0 ? duration : currentTrack.durationSeconds || 0;
   const progressPct =
     safeDuration > 0 ? Math.min(100, (currentTime / safeDuration) * 100) : 0;
 
   return (
     <div
+      data-global-audio-bar="true"
       role="region"
       aria-label={t('audioPlayer')}
       className="fixed bottom-0 inset-x-0 z-50 pointer-events-none"
@@ -113,7 +120,9 @@ export default function GlobalAudioBar({ locale }: GlobalAudioBarProps) {
                   <div
                     key={`${item.id}-${idx}`}
                     className={`flex items-center gap-2 px-4 py-2.5 text-sm transition-colors ${
-                      isActive ? 'bg-primary-soft/70' : 'hover:bg-surface-cream/50'
+                      isActive
+                        ? 'bg-primary-soft/70'
+                        : 'hover:bg-surface-cream/50'
                     }`}
                   >
                     <button
@@ -308,5 +317,13 @@ export default function GlobalAudioBar({ locale }: GlobalAudioBarProps) {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function GlobalAudioBar(props: GlobalAudioBarProps) {
+  return (
+    <Suspense fallback={null}>
+      <GlobalAudioBarInner {...props} />
+    </Suspense>
   );
 }
