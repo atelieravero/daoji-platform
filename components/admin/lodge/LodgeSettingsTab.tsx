@@ -8,6 +8,7 @@ import {
   Check,
   ExternalLink,
   Loader2,
+  QrCode,
   Save,
   SlidersHorizontal,
   FileEdit,
@@ -15,6 +16,7 @@ import {
 import type { LodgeConfig } from '@/lib/lodge';
 import type { FormStatusConfig } from '@/lib/status-inquiry';
 import BuilderClient from '@/app/admin/(dashboard)/forms/builder/BuilderClient';
+import ShareQrModal from '@/components/admin/shared/ShareQrModal';
 
 interface LodgeSettingsTabProps {
   form: any;
@@ -44,6 +46,12 @@ export default function LodgeSettingsTab({
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showBuilder, setShowBuilder] = useState(false);
+  const [linkLocale, setLinkLocale] = useState<'zh' | 'en'>('zh');
+  const [qrTarget, setQrTarget] = useState<{
+    title: string;
+    url: string;
+    filename: string;
+  } | null>(null);
 
   useEffect(() => {
     setDraftConfig(lodgeConfig);
@@ -70,9 +78,11 @@ export default function LodgeSettingsTab({
       ? window.location.origin
       : process.env.NEXT_PUBLIC_SITE_URL || '';
 
-  const formPublicUrl = form?.slug ? `${origin}/zh/form/${form.slug}` : '';
+  const formPublicUrl = form?.slug
+    ? `${origin}/${linkLocale}/form/${form.slug}`
+    : '';
   const statusPublicUrl = form?.slug
-    ? `${origin}/zh/form/${form.slug}/status`
+    ? `${origin}/${linkLocale}/form/${form.slug}/status`
     : '';
 
   const copyText = (key: string, text: string) => {
@@ -183,79 +193,141 @@ export default function LodgeSettingsTab({
           </div>
         </div>
 
-        {/* PUBLIC LINKS */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 block">
-              Public Stay Application Form
+        {/* PUBLIC LINKS + QR TRIGGERS */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-gray-500">
+              Public Links &amp; QR Codes
             </span>
-            <div className="flex items-center gap-2">
-              <code className="flex-1 text-xs font-mono text-gray-800 bg-white px-2.5 py-1.5 rounded-lg border border-gray-200 truncate">
-                {formPublicUrl || '(Set a URL slug in Form Builder)'}
-              </code>
-              {formPublicUrl && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => copyText('form', formPublicUrl)}
-                    className="p-2 rounded-lg bg-white border border-gray-200 text-gray-600 hover:text-indigo-600 cursor-pointer"
-                    title="Copy link"
-                  >
-                    {copiedKey === 'form' ? (
-                      <Check className="w-4 h-4 text-emerald-600" />
-                    ) : (
-                      <Copy className="w-4 h-4" />
-                    )}
-                  </button>
-                  <a
-                    href={`${formPublicUrl}?test=true`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
-                    title="Open test mode preview"
-                  >
-                    <span>Test</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                </>
-              )}
+            <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setLinkLocale('zh')}
+                className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                  linkLocale === 'zh'
+                    ? 'bg-white text-indigo-700 shadow-2xs'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                中文 (/zh)
+              </button>
+              <button
+                type="button"
+                onClick={() => setLinkLocale('en')}
+                className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                  linkLocale === 'en'
+                    ? 'bg-white text-indigo-700 shadow-2xs'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                English (/en)
+              </button>
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 block">
-              Public Status Inquiry Portal (Last {statusConfig.historyLimit ?? 1}{' '}
-              Stays)
-            </span>
-            <div className="flex items-center gap-2">
-              <code className="flex-1 text-xs font-mono text-gray-800 bg-white px-2.5 py-1.5 rounded-lg border border-gray-200 truncate">
-                {statusPublicUrl || '(Set a URL slug in Form Builder)'}
-              </code>
-              {statusPublicUrl && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => copyText('status', statusPublicUrl)}
-                    className="p-2 rounded-lg bg-white border border-gray-200 text-gray-600 hover:text-indigo-600 cursor-pointer"
-                    title="Copy status inquiry link"
-                  >
-                    {copiedKey === 'status' ? (
-                      <Check className="w-4 h-4 text-emerald-600" />
-                    ) : (
-                      <Copy className="w-4 h-4" />
-                    )}
-                  </button>
-                  <a
-                    href={statusPublicUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
-                  >
-                    <span>Open</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                </>
-              )}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* STAY APPLICATION FORM LINK */}
+            <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 block">
+                Public Stay Application Form
+              </span>
+              <div className="flex items-center gap-1.5">
+                <code className="flex-1 text-xs font-mono text-gray-800 bg-white px-2.5 py-1.5 rounded-lg border border-gray-200 truncate">
+                  {formPublicUrl || '(Set a URL slug in Form Builder)'}
+                </code>
+                {formPublicUrl && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => copyText('form', formPublicUrl)}
+                      className="p-2 rounded-lg bg-white border border-gray-200 text-gray-600 hover:text-indigo-600 cursor-pointer"
+                      title="Copy form link"
+                    >
+                      {copiedKey === 'form' ? (
+                        <Check className="w-4 h-4 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setQrTarget({
+                          title: `${form.title} (${linkLocale.toUpperCase()})`,
+                          url: formPublicUrl,
+                          filename: `${form.slug || 'lodge'}-form-${linkLocale}`,
+                        })
+                      }
+                      className="p-2 rounded-lg bg-white border border-gray-200 text-gray-600 hover:text-indigo-600 cursor-pointer"
+                      title="Download QR Code"
+                    >
+                      <QrCode className="w-4 h-4" />
+                    </button>
+                    <a
+                      href={`${formPublicUrl}?test=true`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                      title="Open test mode preview"
+                    >
+                      <span>Test</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* STATUS INQUIRY PORTAL LINK */}
+            <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 block">
+                Public Status Inquiry Portal (Last {statusConfig.historyLimit ?? 1}{' '}
+                Stays)
+              </span>
+              <div className="flex items-center gap-1.5">
+                <code className="flex-1 text-xs font-mono text-gray-800 bg-white px-2.5 py-1.5 rounded-lg border border-gray-200 truncate">
+                  {statusPublicUrl || '(Set a URL slug in Form Builder)'}
+                </code>
+                {statusPublicUrl && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => copyText('status', statusPublicUrl)}
+                      className="p-2 rounded-lg bg-white border border-gray-200 text-gray-600 hover:text-indigo-600 cursor-pointer"
+                      title="Copy status inquiry link"
+                    >
+                      {copiedKey === 'status' ? (
+                        <Check className="w-4 h-4 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setQrTarget({
+                          title: `${form.title} — Status Inquiry (${linkLocale.toUpperCase()})`,
+                          url: statusPublicUrl,
+                          filename: `${form.slug || 'lodge'}-status-${linkLocale}`,
+                        })
+                      }
+                      className="p-2 rounded-lg bg-white border border-gray-200 text-gray-600 hover:text-indigo-600 cursor-pointer"
+                      title="Download Status Inquiry QR Code"
+                    >
+                      <QrCode className="w-4 h-4" />
+                    </button>
+                    <a
+                      href={statusPublicUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                    >
+                      <span>Open</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -616,6 +688,17 @@ export default function LodgeSettingsTab({
           </div>
         )}
       </div>
+
+      {/* SHARE QR MODAL */}
+      {qrTarget && (
+        <ShareQrModal
+          isOpen={Boolean(qrTarget)}
+          onClose={() => setQrTarget(null)}
+          url={qrTarget.url}
+          title={qrTarget.title}
+          filename={qrTarget.filename}
+        />
+      )}
     </div>
   );
 }

@@ -54,12 +54,14 @@ export async function getFormBuilderPermissionsAction(): Promise<{
 }
 
 /**
- * Fetch real events list for Form Builder linkage (requires forms:view_schema OR lodge:manage).
+ * Fetch real events list for Form Builder linkage
+ * (requires forms:view_schema / forms:edit OR lodge:read / lodge:manage).
  */
 export async function getEventsForFormBuilder(): Promise<FormEventOption[]> {
   const { profile } = await getActiveStaffContext();
   const canAccess =
     hasPermission(profile.roles, 'forms:view_schema') ||
+    hasPermission(profile.roles, 'forms:edit') ||
     hasPermission(profile.roles, 'lodge:manage') ||
     hasPermission(profile.roles, 'lodge:read');
 
@@ -129,9 +131,17 @@ export async function saveFormSchema(
     }
   }
 
+  if (moduleScope === 'lodge' && payload.is_followup) {
+    throw new Error(
+      'The designated Lodge intake form cannot be converted into a follow-up form.'
+    );
+  }
+
   const eventId = payload.event_id?.trim();
   if (!eventId || eventId === 'none') {
-    throw new Error('Validation Error: A linked event is required for every form.');
+    throw new Error(
+      'Validation Error: A linked event is required for every form.'
+    );
   }
 
   const cleanPayload: Record<string, any> = {
@@ -171,6 +181,8 @@ export async function saveFormSchema(
     if (existingForm.slug && existingForm.slug !== cleanPayload.slug) {
       revalidatePath(`/zh/form/${existingForm.slug}`);
       revalidatePath(`/en/form/${existingForm.slug}`);
+      revalidatePath(`/zh/form/${existingForm.slug}/status`);
+      revalidatePath(`/en/form/${existingForm.slug}/status`);
     }
   } else {
     const res = await (supabase.from('forms') as any)
@@ -198,8 +210,11 @@ export async function saveFormSchema(
   }
   revalidatePath('/admin/logs');
   revalidatePath(`/[locale]/form/${cleanPayload.slug}`, 'page');
+  revalidatePath(`/[locale]/form/${cleanPayload.slug}/status`, 'page');
   revalidatePath(`/zh/form/${cleanPayload.slug}`);
   revalidatePath(`/en/form/${cleanPayload.slug}`);
+  revalidatePath(`/zh/form/${cleanPayload.slug}/status`);
+  revalidatePath(`/en/form/${cleanPayload.slug}/status`);
 
   return savedId;
 }
