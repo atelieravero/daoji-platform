@@ -12,6 +12,46 @@ export interface SubmissionColumnDef {
   statusKey?: string;
 }
 
+/**
+ * Formats any date or ISO timestamp value strictly as `yyyy-mm-dd`.
+ * - Bare dates (`YYYY-MM-DD`, `YYYY/M/D`) are zero-padded directly with no timezone shift.
+ * - Full timestamps (e.g. `created_at`) are formatted in the linked event's IANA timezone.
+ */
+export function formatCsvDate(
+  val: unknown,
+  timeZone: string = 'Asia/Hong_Kong'
+): string {
+  if (val === null || val === undefined || val === '') return '';
+  const str = String(val).trim();
+  if (!str) return '';
+
+  const ymdMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (ymdMatch) {
+    const [, y, m, d] = ymdMatch;
+    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+  }
+
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) return str;
+
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(parsed);
+    const year = parts.find((p) => p.type === 'year')?.value;
+    const month = parts.find((p) => p.type === 'month')?.value;
+    const day = parts.find((p) => p.type === 'day')?.value;
+    if (year && month && day) return `${year}-${month}-${day}`;
+  } catch {
+    // Fallback if timezone is invalid
+  }
+
+  return parsed.toISOString().slice(0, 10);
+}
+
 export function buildSubmissionColumns(
   form: any,
   parsedStatusConfig: FormStatusConfig
@@ -82,9 +122,7 @@ export function getSubmissionFilterValue(
   if (colId === '_archived') return sub.is_archived ? 'Archived' : 'Active';
   if (colId === '_test') return sub.is_test ? 'Test' : 'Real';
   if (colId === 'created_at') {
-    return sub.created_at
-      ? new Date(sub.created_at).toISOString().slice(0, 10)
-      : '';
+    return sub.created_at ? formatCsvDate(sub.created_at) : '';
   }
   if (colId === 'locale') return sub.locale || '';
   if (colId === 'applicant_seq_num') {
@@ -137,23 +175,35 @@ export function downloadSubmissionsCSV(params: {
   const baseUrl =
     process.env.NEXT_PUBLIC_SITE_URL ||
     (typeof window !== 'undefined' ? window.location.origin : '');
-  const fileDataKeys: string[] =
-    formConfig?.schema?.fields
-      ?.filter((f: any) => f.type === 'file')
-      .map((f: any) => f.dataKey) || [];
+  const linkedEvent = Array.isArray(formConfig?.events)
+    ? formConfig.events[0]
+    : formConfig?.events;
+  const eventTimezone = linkedEvent?.timezone || 'Asia/Hong_Kong';
+
+  const schemaFields: any[] = formConfig?.schema?.fields || [];
+  const fileDataKeys = new Set<string>(
+    schemaFields.filter((f) => f.type === 'file').map((f) => f.dataKey)
+  );
+  const dateDataKeys = new Set<string>(
+    schemaFields.filter((f) => f.type === 'date').map((f) => f.dataKey)
+  );
 
   const selectedSubs = submissions.filter((s) => selectedIds.includes(s.id));
   const csvRows = selectedSubs.map((sub) => {
     const rawEventCode =
-      formConfig?.schema?.interimEventCode || formConfig?.event_id || 'MMC';
+      linkedEvent?.code ||
+      formConfig?.schema?.interimEventCode ||
+      formConfig?.event_id ||
+      'MMC';
     const eventIdVal = escapeCSV(rawEventCode);
     const formTitleVal = escapeCSV(formConfig?.title || '');
     const isTestVal = escapeCSV(sub.is_test ? 'TRUE' : 'FALSE');
     const isArchivedVal = escapeCSV(sub.is_archived ? 'TRUE' : 'FALSE');
 
     const rowValues = activeCols.map((c) => {
-      if (c.id === 'created_at')
-        return escapeCSV(new Date(sub.created_at).toLocaleString());
+      if (c.id === 'created_at') {
+        return escapeCSV(formatCsvDate(sub.created_at, eventTimezone));
+      }
       if (c.id === 'locale') return escapeCSV(sub.locale);
       if (c.id === 'applicant_seq_num')
         return escapeCSV(
@@ -167,12 +217,18 @@ export function downloadSubmissionsCSV(params: {
         const sf = statusConfig.fields.find((f) => f.key === c.statusKey);
         const rawStatusVal =
           sub.status_data?.[c.statusKey] || sf?.defaultValue || '';
-        return escapeCSV(rawStatusVal);
+        return escapeCSV(
+          sf?.type === 'date'
+            ? formatCsvDate(rawStatusVal, eventTimezone)
+            : rawStatusVal
+        );
       }
 
       let rawVal = sub.response?.[c.id];
-      if (
-        fileDataKeys.includes(c.id) &&
+      if (dateDataKeys.has(c.id)) {
+        rawVal = formatCsvDate(rawVal, eventTimezone);
+      } else if (
+        fileDataKeys.has(c.id) &&
         typeof rawVal === 'string' &&
         rawVal.startsWith('submissions/')
       ) {
@@ -200,7 +256,7 @@ export function downloadSubmissionsCSV(params: {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${formConfig?.title || 'Form'}_Export_${new Date().toISOString().split('T')[0]}.csv`;
+  link.download = `${formConfig?.title || 'Form'}_Export_${formatCsvDate(new Date(), eventTimezone)}.csv`;
   link.click();
   URL.revokeObjectURL(url);
 }

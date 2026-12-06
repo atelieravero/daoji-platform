@@ -30,7 +30,7 @@ export async function getFormAndSubmissions(formId: string) {
   const supabaseAdmin = getSupabaseAdmin();
   const { data: form, error: formError } = await supabaseAdmin
     .from('forms')
-    .select('*')
+    .select('*, events:events!event_id(code, timezone)')
     .eq('id', formId)
     .single();
 
