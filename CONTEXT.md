@@ -108,7 +108,7 @@ These eleven architectural conventions define how this platform solves specific 
 ### Component Primitives
 * **Admin Navigation:** Collapsible `<AdminSidebar/>` with persistent `localStorage` state, smooth transitions, compact icon-only mode, and role-gated **Lodge** (`<BedDouble/>`) module link.
 * **Admin Tables & Spreadsheet Filters:** `<AdminPageHeader/>`, `<AdminTableToolbar/>` (debounced search + status tabs), `<AdminTableCard/>`, `<AdminColumnHeaderFilter/>` & `useAdminTableFilters` (`components/admin/shared/AdminColumnFilter.tsx` — portal-rendered Google Sheets-style per-column value checklist filter & sort engine), `<StatusBadgeSelect/>`, `<ShareQrModal/>` (high-res QR PNG generation), and `<StatusConfigModal/>` (application status & Markdown instruction configurator).
-* **Editor, Form Builder & Submissions Architecture:** Two-pane `<EditorLayout/>` with fixed 460px inspector, `<BilingualCanvas/>` (with collapsible optional summaries), `<CoverBannerPicker/>` (`1.91:1` canvas cropper with master retention), `<UrlSlugInspector/>`, modularized `BuilderClient` inspectors (`components/admin/forms/`: `<FormSettingsInspector/>`, `<SuccessConfigInspector/>`, `<FieldInspector/>`, `<FormBuilderCanvas/>`, `<DateRulesInspector/>`, supporting `embeddedFormId` & `hideFollowUpToggle`), and modularized Submissions primitives (`components/admin/forms/submissions/`: `<SubmissionStatusCell/>` for inline `select`/`date`/`text` status editing, `<SubmissionsTable/>`, `<SubmissionToolbarExtras/>`, and `submission-table-utils.ts` with `formatCsvDate`).
+* **Editor, Form Builder & Submissions Architecture:** Two-pane `<EditorLayout/>` with fixed 460px inspector, `<BilingualCanvas/>` (with collapsible optional summaries), `<CoverBannerPicker/>` (`1.91:1` canvas cropper with master retention), `<UrlSlugInspector/>`, modularized `BuilderClient` inspectors (`components/admin/forms/`: `<FormSettingsInspector/>`, `<SuccessConfigInspector/>`, `<FieldInspector/>`, `<FormBuilderCanvas/>`, `<DateRulesInspector/>`, supporting `embeddedFormId` & `hideFollowUpToggle`), and modularized Submissions primitives (`components/admin/forms/submissions/`: `<SubmissionStatusCell/>` for inline `select`/`date`/`text` status editing, `<SubmissionsTable/>`, `<SubmissionToolbarExtras/>`, and `submission-table-utils.ts` with `formatCsvDateTime` (`yyyy-mm-dd hh:mm:ss` in `events.timezone`) & `formatCsvDate` (`yyyy-mm-dd`)).
 * **Lodge Management Workspace (`/admin/lodge`, `lib/lodge.ts`, `components/admin/lodge/`):** Pure anchor hydration & exact daily occupancy math in `lib/lodge.ts`; Server Actions in `app/admin/(dashboard)/lodge/actions.ts`; `<LodgeWorkspaceClient/>` (4-tab shell + one-time bootstrap flow & CSV export), `<LodgeLatestTab/>`, `<LodgePerDayTab/>` (Master–Detail Male/Female occupancy calendar), `<LodgePerGuestTab/>` (guest directory & stay history), `<LodgeSettingsTab/>` (embedded Form Builder, `<StatusConfigModal/>`, `/zh` & `/en` `<ShareQrModal/>`, and `lodge_config` mapper), and `<LodgeStayDrawer/>` (editable operational dates with strikethrough requested-date diff & per-stay `audit_logs` timeline).
 * **Relational Pickers:** Extracted modals (`components/admin/events/FormPickerModal.tsx` strictly filtered to `module_scope = 'general'`, `<EventPickerModal/>` supporting both single-select and multi-select, `<ResourcePickerModal/>`, `<VenueModal/>`, `<OrganizerModal/>`).
 * **Public Dhamma Library & Persistent Audio Player (`components/public/audio/`, `components/public/library/`, `lib/dhamma-library.ts`, `lib/media-utils.ts`):** `<AudioPlayerProvider/>` & `<GlobalAudioBar/>` mounted in `app/[locale]/layout.tsx` (`localStorage` queue, per-track `playbackPositions` resume, `MediaSession` API, queue-preserving `playAt` seek/insert, suppressed on standalone pages), `<TeachingMediaProvider/>`, `<OriginalRecordingDock/>`, `<InlineMediaTrigger/>`, and `<DhammaLibraryClient/>` (3D filtering + URL query sync).
@@ -119,23 +119,75 @@ These eleven architectural conventions define how this platform solves specific 
 
 ## Core Domains & Schema Architecture
 
+#### Core Entity-Relationship Diagram
+
+```mermaid
+erDiagram
+    organizers ||--o{ events : "hosts"
+    venues ||--o{ events : "locates"
+    events ||--o{ forms : "scopes"
+    forms ||--o{ submissions : "collects"
+    events ||--o{ event_articles : "links"
+    content_pages ||--o{ event_articles : "attached_to"
+    content_pages ||--o{ article_resources : "pairs"
+    resources ||--o{ article_resources : "sources"
+    events ||--o{ collections : "groups"
+    collections ||--o{ collection_items : "orders"
+    resources ||--o{ collection_items : "included_in"
+    content_pages ||--o{ collection_items : "included_in"
+    assets ||--o{ resources : "backs"
+    resources ||--o{ book_chapters : "chapters (Sprint 27)"
 ```
-                 ┌────────────────────────────────┐
-                 │          organizers            │
-                 └──────────────┬─────────────────┘
-                                │ 1:N
-┌──────────────┐ 1:N            ▼         N:M ┌──────────────────┐
-│    venues    │◄─────────── events ─────────►│  event_articles  │◄──── content_pages
-└──────────────┘            │      │          └──────────────────┘         │        ▲
-                            │ 1:N  │ 1:N                                   │ N:M    │
-                            ▼      ▼                                       ▼        │
-                         forms   collections ──► collection_items   article_resources
-                            │                            │                 │
-                            │ 1:N                        ▼                 ▼
-                            ▼                        resources ◄───────────┘
-                       submissions                     │   │
-                                                 1:N   ▼   ▼  1:N (Sprint 27)
-                                                    assets book_chapters
+
+#### RBAC, Module Isolation & DB Client Attribution
+
+```mermaid
+flowchart LR
+    Action["Staff Server Action"] --> Guard["assertFormPermission(formId, generalPerm, lodgePerm)"]
+    Guard --> Scope{"forms.module_scope"}
+    Scope -->|"'general'"| GenPerm["Requires forms:* / submissions:*"]
+    GenPerm --> GenUI["/admin/forms & FormPickerModal"]
+    Scope -->|"'lodge'"| LodgePerm["Requires lodge:* (lodge_admin / lodge_viewer)"]
+    LodgePerm --> LodgeUI["/admin/lodge (Isolated)"]
+
+    subgraph DBClients["Supabase Client Discipline"]
+        direction TB
+        UserClient["createClient() — User JWT"] --> CDCTables["CDC Tables (forms, events, content_pages, resources, collections, team_members)"]
+        CDCTables --> CDCTrigger["log_cdc_mutation() captures auth.uid()"]
+        AdminClient["getSupabaseAdmin() — Service Role"] --> PublicReads["Crawler-safe public reads (published / unlisted) & auth guards"]
+        AdminClient --> SubWrites["submissions.status_data / is_archived + Zero-PII logSubmissionStatusAudit()"]
+    end
+```
+
+#### Public Submission & Zero-PII Status Inquiry Flow
+
+```mermaid
+sequenceDiagram
+    actor Guest
+    participant UI as FormEngine / StatusInquiryClient
+    participant Server as Public Server Actions
+    participant DB as submissions (PostgreSQL)
+
+    Note over Guest,DB: 1. Public Form Submission (submitPublicForm)
+    Guest->>UI: Fill form (dates checked in event.timezone)
+    UI->>Server: submitPublicForm(formId, answers, isTest)
+    alt First-time applicant
+        Server->>Server: Mint [CODE]-DDDD-DDDD & populate identity anchors
+    else Returning guest reusing inline applicant_token
+        Server->>Server: Verify token & force applicant_name = NULL, applicant_phone_suffix = NULL
+    end
+    Server->>Server: buildInitialStatusData(status_config, answers)
+    Server->>DB: INSERT (immutable response + initialized status_data) RETURNING applicant_token, response
+    DB-->>Server: Committed applicant_token & response
+    Server-->>UI: Return token & response for {{dataKey}} success interpolation (no public SELECT)
+
+    Note over Guest,DB: 2. Stateless Zero-PII Status Inquiry (inquireApplicantStatus)
+    Guest->>UI: Submit Application Code OR Name + Mobile Suffix-8
+    UI->>Server: inquireApplicantStatus(slug, credentials)
+    Server->>DB: Resolve unique non-archived anchor row -> applicant_token
+    Server->>DB: SELECT applicant_token, created_at, status_data LIMIT historyLimit (Zero-PII: no response)
+    DB-->>Server: Status rows
+    Server-->>UI: Resolved status badges & {{TOKEN}}-interpolated Markdown instructions
 ```
 
 ### 1. `events` (Operational Event Domain)

@@ -8,8 +8,8 @@ description: "Run the end-of-ticket verification, archiving, documentation sync,
 When asked to close out a ticket, wrap up a sprint, or sync project docs, execute these steps in order:
 
 1. **Type, Test & Production Build Verification:**
-   * Run `pnpm exec tsc --noEmit`, any existing unit tests, and `pnpm build`.
-   * Fix all type, ESLint, hook-order, or missing `<Suspense>` errors before touching documentation.
+   * Run `pnpm check` (`pnpm exec tsc --noEmit && pnpm test`) and `pnpm build`.
+   * Run the `pre-review` skill against `git diff main...HEAD` and fix all type, test, ESLint, hook-order, or missing `<Suspense>` errors before touching documentation.
 
 2. **Migration, Schema & Types Alignment:**
    * Verify any incremental SQL migration files in `supabase/migrations/` have been applied and `types.ts` is freshly regenerated.

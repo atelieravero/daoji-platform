@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run",
+    "check": "pnpm exec tsc --noEmit && pnpm test"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1106.0",
@@ -36,6 +38,7 @@
     "opencc-js": "^1.4.2",
     "tailwindcss": "^4",
     "turndown": "^7.2.5",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   }
 }

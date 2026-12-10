@@ -328,7 +328,7 @@ Built with Daoji's Indigo admin design system primitives (`<AdminPageHeader/>`, 
 * [x] Implement Two-Tier Date Rules in `lib/form-engine-utils.ts`: Type 1 `dateAvailability` (`isDateAvailable`, `getTodayIsoInTimeZone`) and Type 2 `dateValidation` (`evaluateDateValidation` — Option B structured clauses).
 * [x] Build custom zero-dependency bilingual `<DatePickerInput/>` (`components/public/form/DatePickerInput.tsx`) blocking unavailable/excluded dates, wire Type 2 live validation & disabled Submit button in `<FormFieldCard/>` and `FormEngine.tsx` (with inline token auto-verification), and enforce both Type 1 and Type 2 server-side in `submitPublicForm`.
 * [x] Build split Two-Tier `DateRulesInspector.tsx` (Picker Availability panel + Parameter Validation Rules panel) inside refactored Form Builder (`BuilderClient.tsx`, `FieldInspector.tsx`, `FormSettingsInspector.tsx`, `SuccessConfigInspector.tsx`, `FormBuilderCanvas.tsx`, `QuestionCanvasItem.tsx`).
-* [x] Upgrade `<StatusConfigModal/>` UI (`type`, `initFromResponseKey`, `historyLimit`), `StatusInquiryClient.tsx` (multi-stay stacked card view), `messages/en.json` & `messages/zh.json`, and refactored `SubmissionsClient.tsx` (`components/admin/forms/submissions/` with `SubmissionStatusCell` & `yyyy-mm-dd` CSV export).
+* [x] Upgrade `<StatusConfigModal/>` UI (`type`, `initFromResponseKey`, `historyLimit`), `StatusInquiryClient.tsx` (multi-stay stacked card view), `messages/en.json` & `messages/zh.json`, and refactored `SubmissionsClient.tsx` (`components/admin/forms/submissions/` with `SubmissionStatusCell` & uniform ISO CSV dates: `formatCsvDateTime` `yyyy-mm-dd hh:mm:ss` for `created_at` / `Submitted At` in `events.timezone` and `formatCsvDate` `yyyy-mm-dd` for date-only columns).
 * [x] Verify `<TokenRecoveryModal/>` self-form challenge recovery, standalone mini-player suppression, and two-tier date rules end-to-end.
 
 ### Phase 3: `/admin/lodge` Workspace *(Completed)*
@@ -358,5 +358,5 @@ Built with Daoji's Indigo admin design system primitives (`<AdminPageHeader/>`, 
 
 ## 10. Documentation Sync & Deferred Follow-Ups
 * `28-lodge-management-module.md` moved to **Completed** in `map.md`.
-* `CONTEXT.md` updated with `/admin/lodge` workspace routes, `lib/lodge.ts`, refactored `BuilderClient` / `SubmissionsClient` primitives, standalone audio bar suppression, and `yyyy-mm-dd` CSV date formatting.
+* `CONTEXT.md` updated with `/admin/lodge` workspace routes, `lib/lodge.ts`, refactored `BuilderClient` / `SubmissionsClient` primitives, standalone audio bar suppression, and uniform ISO CSV dates (`formatCsvDateTime` `yyyy-mm-dd hh:mm:ss` for `created_at` / `Submitted At` in `events.timezone`; `formatCsvDate` `yyyy-mm-dd` for date-only columns).
 * Deferred minor UI follow-ups tracked in `map.md` Backlog: label standardization across `/admin/lodge` (uniform English keys vs. single-language human labels) and a guarded **Decouple Designated Form** button in `LodgeSettingsTab.tsx`.

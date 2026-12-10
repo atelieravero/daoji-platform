@@ -4,7 +4,11 @@ Daoji Platform is a Next.js 16 (App Router), React, TypeScript, Tailwind CSS v4,
 
 ## Tooling & Package Manager
 * Use `pnpm` exclusively (never run `npm install` or generate `package-lock.json`).
-* Verify code changes with `pnpm exec tsc --noEmit` (and `pnpm build` when touching layouts, `useSearchParams()`, or route exports) before reporting done.
+* Verify code changes with `pnpm check` (`pnpm exec tsc --noEmit && pnpm test`) — plus `pnpm build` when touching layouts, `useSearchParams()`, or route exports — before reporting done.
+
+## Rules & Procedural Skills
+* Domain rules live in `.agents/rules/` (`database-and-rbac.md`, `forms-and-lodge.md`, `ui-and-bilingual.md`).
+* Reusable workflows live in `.agents/skills/`: `db-migration` (schema-first SQL), `pre-review` (diff audit), `verify-ui` (public route browser checks), and `close-ticket` (sprint close-out & doc sync).
 
 ## Non-Negotiable Architecture & Security Invariants
 1. **Strict Module Isolation (`module_scope = 'lodge'`):** The designated Lodge intake form is isolated from `/admin/forms`, `/admin/forms/builder`, `/admin/forms/[form_id]/submissions`, and `FormPickerModal.tsx`. Guard all form/submission Server Actions with `assertFormPermission(formId, generalPerm, lodgePerm)` (`lib/auth-guards.ts`) so `lodge:*` and `forms:*`/`submissions:*` namespaces never cross. Never allow converting the Lodge form to `is_followup = true`.
