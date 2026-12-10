@@ -216,7 +216,7 @@ export interface LodgeConfig {
 ### 4.4 Supporting Hardening & Modular Refactors
 * **Standalone Audio Mini-Player Suppression:** `GlobalAudioBar.tsx` (wrapped in `<Suspense>` with `data-global-audio-bar="true"`), `StandaloneNotifier.tsx`, and `PublicShell.tsx` hide both the persistent audio bar and its bottom clearance padding on standalone pages (`isStandalone` or `?standalone=true`).
 * **Modular Admin Form Builder & Submissions Clients:** Refactored `BuilderClient.tsx` into `FormSettingsInspector`, `SuccessConfigInspector`, `FieldInspector`, and `FormBuilderCanvas` (supporting `embeddedFormId` and `hideFollowUpToggle`), and refactored `SubmissionsClient.tsx` into `components/admin/forms/submissions/` (`submission-table-utils.ts`, `SubmissionStatusCell.tsx`, `SubmissionToolbarExtras.tsx`, `SubmissionsTable.tsx`).
-* **Uniform `yyyy-mm-dd` CSV Dates:** Added `formatCsvDate()` in `submission-table-utils.ts` (pinned to the linked event's timezone) so `created_at`, `status_data` date fields, and schema `date` answers always export as `yyyy-mm-dd` across both General Forms and Lodge CSV exports.
+* **Uniform ISO CSV Dates:** Added `formatCsvDateTime()` (`yyyy-mm-dd hh:mm:ss`, 24-hour) for `created_at` / `Submitted At` and `formatCsvDate()` (`yyyy-mm-dd`) for `status_data` date fields and schema `date` answers in `submission-table-utils.ts` (pinned to `events.timezone`) across both General Forms and Lodge CSV exports.
 
 ---
 
