@@ -89,8 +89,11 @@ export function constructMetadata({
   // Base URL fallback to handle local dev vs production automatically
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://daoji.info';
   
-  // --- CHINESE-FIRST DEFAULTS ---
-  const defaultTitle = '道跡禪院 | Maggapaṭipadā Meditation Centre';
+  // --- LOCALE-AWARE BILINGUAL DEFAULTS (Public portal: zh > en) ---
+  const defaultTitle =
+    locale === 'en'
+      ? 'Maggapaṭipadā Meditation Centre | 道跡禪院'
+      : '道跡禪院 | Maggapaṭipadā Meditation Centre';
   const defaultDescription = locale === 'en' 
     ? 'The ancient way illuminated. Your inner path to walk.' 
     : '返景林中，復照道跡，重覓內在的覺醒之道。';

@@ -1,9 +1,29 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages, setRequestLocale } from 'next-intl/server';
 import PublicShell from '@/components/shared/PublicShell';
 import AudioPlayerProvider from '@/components/public/audio/AudioPlayerProvider';
 import GlobalAudioBar from '@/components/public/audio/GlobalAudioBar';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }> | { locale: string };
+}): Promise<Metadata> {
+  const resolvedParams =
+    typeof (params as any).then === 'function' ? await params : params;
+  const isEn = (resolvedParams as any).locale === 'en';
+
+  return {
+    title: isEn
+      ? 'Maggapaṭipadā Meditation Centre | 道跡禪院'
+      : '道跡禪院 | Maggapaṭipadā Meditation Centre',
+    description: isEn
+      ? 'The ancient way illuminated. Your inner path to walk.'
+      : '返景林中，復照道跡，重覓內在的覺醒之道。',
+  };
+}
 
 const fetchDynamicNavItems = async () => {
   return [

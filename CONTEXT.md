@@ -47,8 +47,9 @@ These eleven architectural conventions define how this platform solves specific 
    * **Auto Mode:** An algorithmic projection engine calculates future recurring occurrences from RFC-5545 rules (`days_of_week`, `until_date`), filters out `blackout_dates`, and activates the live button strictly within `[session_start - open_minutes_before, session_end]`. Outside this window, it displays a localized countdown pill (`直播於 9月10日 19:15 開放` / *Opens at ...*).
    * **Manual Mode:** Broadcast state is driven by an explicit boolean `is_livestream_live`. When offline, the livestream entry remains completely hidden to prevent visual clutter.
 
-8. **Strict Bilingual Fallback Chain & Auto-Excerpt SEO Engine:**
-   * Traditional Chinese (`/zh`) is the primary system locale. All localized fields resolve via `resolveBilingualText` (`current lang > other lang > nil`).
+8. **Language Priority Policy (`Public: zh > en`; `Admin: en > zh`) & Auto-Excerpt SEO Engine:**
+   * **Public Portal (`/[locale]`):** Traditional Chinese (`/zh`) is primary and English (`/en`) is secondary (`zh > en`). All localized public fields resolve via `resolveBilingualText` (`current lang > other lang > nil`).
+   * **Admin Workspace (`/admin`):** English is primary (`en > zh`), and most administrative interfaces are English-only (with Chinese shown where needed for bilingual content fields or localized previews).
    * **Zero-Friction Summaries (`resolveBilingualExcerpt` in `lib/seo.ts`):** Custom summaries (`summary_zh`, `summary_en`) are collapsed by default in `<BilingualCanvas/>`. When left blank, `resolveBilingualExcerpt` automatically strips Markdown formatting and inline media tokens (`{{play...}}`) from the opening ~150 characters of `body_zh` / `body_en` (`subtitleZh` / `subtitleEn` on forms) for OpenGraph descriptions and list previews.
 
 9. **Immutable Short IDs, Mutable Vanity Slugs, Cross-Type 301 Redirects & Reserved Slug Guard (`lib/slug.ts`):**

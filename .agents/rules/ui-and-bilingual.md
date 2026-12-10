@@ -16,7 +16,8 @@ description: "Apply when building or styling public pages, admin dashboard views
 3. **Markdown Rendering (`<MarkdownRenderer/>`):**
    * Always pass contextual `baseHeadingLevel` (`2` for Event/News/Teaching/Page/Book Chapter bodies; `3` for Form subtitles/success screens; `4` for Form `info` blocks and status instructions; `5` for question hints).
    * Preserve `remark-cjk-friendly/parseOnly` so CJK bold flanking (`而已。**我們`) renders without artificial spaces.
-4. **Bilingual Parity & Canonical Terminology (`/zh` Primary):**
-   * Traditional Chinese (`/zh`) is primary; resolve localized fields via `resolveBilingualText` (`current > other > nil`).
+4. **Language Policy & Canonical Terminology (`Public: zh > en`; `Admin: en > zh`):**
+   * **Public Portal (`/[locale]`):** Traditional Chinese (`/zh`) is primary, English (`/en`) is secondary (`zh > en`); resolve localized fields via `resolveBilingualText` (`current > other > nil`).
+   * **Admin Workspace (`/admin`):** English is primary (`en > zh`); in most cases admin UI is English-only (keep labels, headings, and page title `Daoji Admin` in English).
    * Keep `messages/zh.json` and `messages/en.json` keys in lockstep. Always use `Application Code` / `報名代碼` (never "Verification Code" / "驗證碼") for `[EVENT_CODE]-DDDD-DDDD` tokens.
 5. **Uniform `1.91:1` Banners:** Standardize cover banners (`1200×630`) via `<CoverBannerPicker/>` and save derivatives with `is_system = true`.

@@ -1,6 +1,6 @@
 # Daoji Platform — Agent Standing Instructions
 
-Daoji Platform is a Next.js 16 (App Router), React, TypeScript, Tailwind CSS v4, Supabase, and Cloudflare R2 bilingual portal (`/zh` primary, `/en` secondary) and admin workspace (`/admin`) for Maggapaṭipadā Meditation Centre (道跡禪院). Read `CONTEXT.md` and `map.md` for full domain context; obey every invariant below.
+Daoji Platform is a Next.js 16 (App Router), React, TypeScript, Tailwind CSS v4, Supabase, and Cloudflare R2 bilingual portal (`/[locale]`: `zh > en`, Traditional Chinese primary) and admin workspace (`/admin`: `en > zh`, primarily English-only) for Maggapaṭipadā Meditation Centre (道跡禪院). Read `CONTEXT.md` and `map.md` for full domain context; obey every invariant below.
 
 ## Tooling & Package Manager
 * Use `pnpm` exclusively (never run `npm install` or generate `package-lock.json`).
@@ -22,3 +22,4 @@ Daoji Platform is a Next.js 16 (App Router), React, TypeScript, Tailwind CSS v4,
 * **Inspect Before Editing:** When diagnosing a bug or unfamiliar flow, read the relevant files and explain the root cause before modifying code.
 * **Component Size & DRY:** Keep React client components under ~350 lines. Propose extracting shared helpers, table utilities, or sub-inspectors before adding major UI sections to an existing file.
 * **Next.js & React Safety:** Never call hooks after conditional returns; always wrap components using `useSearchParams()` in a `<Suspense>` boundary.
+* **Commit Handoff:** Always end completed file-change tasks with a proposed Conventional Commit message (subject + concise bullet description), and never commit, merge, or push without explicit user confirmation.
