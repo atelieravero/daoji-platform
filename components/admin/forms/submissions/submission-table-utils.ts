@@ -52,6 +52,51 @@ export function formatCsvDate(
   return parsed.toISOString().slice(0, 10);
 }
 
+/**
+ * Formats an ISO timestamp strictly as `yyyy-mm-dd hh:mm:ss` (24-hour)
+ * in the linked event's IANA timezone.
+ */
+export function formatCsvDateTime(
+  val: unknown,
+  timeZone: string = 'Asia/Hong_Kong'
+): string {
+  if (val === null || val === undefined || val === '') return '';
+  const str = String(val).trim();
+  if (!str) return '';
+
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) return str;
+
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(parsed);
+
+    const year = parts.find((p) => p.type === 'year')?.value;
+    const month = parts.find((p) => p.type === 'month')?.value;
+    const day = parts.find((p) => p.type === 'day')?.value;
+    const rawHour = parts.find((p) => p.type === 'hour')?.value;
+    const minute = parts.find((p) => p.type === 'minute')?.value;
+    const second = parts.find((p) => p.type === 'second')?.value;
+
+    if (year && month && day && rawHour && minute && second) {
+      const hour = rawHour === '24' ? '00' : rawHour;
+      return `${year}-${month}-${day} ${hour}:${minute}:${second}`;
+    }
+  } catch {
+    // Fallback if timezone is invalid
+  }
+
+  return parsed.toISOString().replace('T', ' ').slice(0, 19);
+}
+
 export function buildSubmissionColumns(
   form: any,
   parsedStatusConfig: FormStatusConfig
@@ -202,7 +247,7 @@ export function downloadSubmissionsCSV(params: {
 
     const rowValues = activeCols.map((c) => {
       if (c.id === 'created_at') {
-        return escapeCSV(formatCsvDate(sub.created_at, eventTimezone));
+        return escapeCSV(formatCsvDateTime(sub.created_at, eventTimezone));
       }
       if (c.id === 'locale') return escapeCSV(sub.locale);
       if (c.id === 'applicant_seq_num')

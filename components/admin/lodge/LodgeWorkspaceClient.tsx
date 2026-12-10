@@ -37,7 +37,10 @@ import {
   type FormStatusConfig,
 } from '@/lib/status-inquiry';
 import StatusConfigModal from '@/components/admin/forms/StatusConfigModal';
-import { formatCsvDate } from '@/components/admin/forms/submissions/submission-table-utils';
+import {
+  formatCsvDate,
+  formatCsvDateTime,
+} from '@/components/admin/forms/submissions/submission-table-utils';
 import LodgeLatestTab from './LodgeLatestTab';
 import LodgePerDayTab from './LodgePerDayTab';
 import LodgePerGuestTab from './LodgePerGuestTab';
@@ -247,7 +250,7 @@ export default function LodgeWorkspaceClient({
 
     const lines = exportRows.map((s) =>
       [
-        escapeCSV(formatCsvDate(s.createdAt, eventTimezone)),
+        escapeCSV(formatCsvDateTime(s.createdAt, eventTimezone)),
         escapeCSV(s.applicantToken),
         escapeCSV(s.profile.displayName),
         escapeCSV(s.profile.mobile),

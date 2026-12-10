@@ -171,18 +171,26 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS forms (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     slug TEXT UNIQUE,
-    event_id UUID NOT NULL REFERENCES events(id) ON DELETE SET NULL,
+    event_id UUID,
     title TEXT NOT NULL,
-    is_followup BOOLEAN DEFAULT FALSE,
+    is_followup BOOLEAN NOT NULL DEFAULT FALSE,
     module_scope TEXT NOT NULL DEFAULT 'general' CHECK (module_scope IN ('general', 'lodge')),
-    status TEXT DEFAULT 'draft' CHECK (status IN ('draft', 'open', 'closed')),
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'open', 'closed')),
     schema JSONB NOT NULL DEFAULT '{}'::jsonb,
     status_config JSONB NOT NULL DEFAULT '{"enabled": false, "fields": []}'::jsonb,
     lodge_config JSONB NOT NULL DEFAULT '{}'::jsonb,
-    created_at TIMESTAMPTZ DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     CONSTRAINT forms_event_id_fkey FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE SET NULL
 );
+
+-- Link events.linked_form_id -> forms(id) now that both tables exist
+ALTER TABLE events
+  DROP CONSTRAINT IF EXISTS events_linked_form_id_fkey;
+
+ALTER TABLE events
+  ADD CONSTRAINT events_linked_form_id_fkey
+  FOREIGN KEY (linked_form_id) REFERENCES forms(id) ON DELETE SET NULL;
 
 ALTER TABLE forms
   ADD COLUMN IF NOT EXISTS status_config JSONB NOT NULL DEFAULT '{"enabled": false, "fields": []}'::jsonb;
@@ -204,10 +212,10 @@ ALTER TABLE forms
 CREATE TABLE IF NOT EXISTS submissions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     form_id UUID NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
-    event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    event_id UUID NOT NULL,
     event_code TEXT NOT NULL,
     locale TEXT,
-    applicant_token TEXT,
+    applicant_token TEXT NOT NULL,
     applicant_seq_num INTEGER,
     applicant_name TEXT,
     applicant_phone_suffix VARCHAR(8),
@@ -216,7 +224,7 @@ CREATE TABLE IF NOT EXISTS submissions (
     is_test BOOLEAN DEFAULT FALSE,
     is_processed BOOLEAN DEFAULT FALSE,
     is_archived BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 ALTER TABLE submissions
@@ -491,6 +499,8 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DE
 CREATE INDEX IF NOT EXISTS idx_audit_logs_table_name ON audit_logs(table_name);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_email ON audit_logs(actor_email);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_record_label ON audit_logs(record_label);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_table_record_created
+  ON audit_logs(table_name, record_id, created_at DESC);
 
 -- ==============================================================================
 -- 8. ROW LEVEL SECURITY (RLS) POLICIES & TABLE GRANTS

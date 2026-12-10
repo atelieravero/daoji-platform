@@ -1,4 +1,4 @@
-# Ticket 28: Simplistic Lodge Management Module (`/admin/lodge`) [IN PROGRESS]
+# Ticket 28: Simplistic Lodge Management Module (`/admin/lodge`) [COMPLETED]
 
 ## 1. Overview & Goals
 Introduce a lightweight, isolated **Lodge Management Module** for Maggapaṭipadā Meditation Centre (道跡禪院) built directly on top of Daoji Platform's existing Dynamic Form, Application Code, and Stateless Status Inquiry engines—without creating a separate Property Management System (PMS) or duplicating guest stay tables.
@@ -164,8 +164,9 @@ export interface LodgeConfig {
 1. **Form Authoring Pattern:** Start the lodge form with a required radio question (*"Have you stayed before?"* — First-time / Returning).
    * *First-time* shows Personal Info (`is_identity_name`, `is_identity_phone`, `sex`, etc.) + Stay Info (`arr_date`, `dep_date`) and hides the inline `applicant_token` question.
    * *Returning* shows the required inline `applicant_token` question + Stay Info (`arr_date`, `dep_date`) + optional *"Any personal info updates?"* textarea, and hides Personal Info.
-2. **Inline Token Recovery (`<TokenRecoveryModal/>`):**
+2. **Inline Token Recovery & Auto-Verification (`<TokenRecoveryModal/>` & `FormEngine.tsx`):**
    * Resolves challenge recovery (Full Name + Mobile Suffix-8) scoped to the form's `event_code` on non-followup forms (matching active anchor rows where `applicant_name IS NOT NULL AND is_archived = false AND is_test = <isTest>`).
+   * Automatically re-verifies 8-digit inline tokens restored from `sessionStorage` (e.g., after `/zh` ↔ `/en` switches or reloads) and auto-verifies unverified 8-digit tokens on submit against matching `is_test` records.
 3. **Server-Side Token Reuse in `submitPublicForm` (`app/[locale]/form/[slug]/actions.ts`):**
    * If a non-followup form contains a visible, non-empty `applicant_token` field:
      * Validate that the submitted token exists as an active, non-archived anchor row within the same `event_code` (and matching `is_test` mode). Reject with a localized validation error if invalid.
@@ -173,8 +174,8 @@ export interface LodgeConfig {
      * **Force `applicant_name = NULL` and `applicant_phone_suffix = NULL`** on that returning submission so each `applicant_token` keeps **exactly one** active identity anchor row (protecting `<ApplicantIdentityGate/>` from duplicate-match lockout).
    * If the inline `applicant_token` field is empty/hidden (first-time guest):
      * Mint a fresh `[EVENT_CODE]-DDDD-DDDD` token and populate `applicant_name` and `applicant_phone_suffix` from the designated anchor fields as normal.
-4. **No Retroactive Anchor Backfill on Schema Save:**
-   * `saveFormSchema` (`app/admin/(dashboard)/forms/builder/actions.ts`) no longer recalculates `applicant_name` / `applicant_phone_suffix` across existing submissions, keeping historical and returning-guest rows immutable.
+4. **No Retroactive Anchor Backfill & Follow-Up Guard on Schema Save:**
+   * `saveFormSchema` (`app/admin/(dashboard)/forms/builder/actions.ts`) no longer recalculates `applicant_name` / `applicant_phone_suffix` across existing submissions, keeping historical and returning-guest rows immutable, and rejects `is_followup = true` on `module_scope === 'lodge'` forms.
 5. **Atomic `status_data` Initialization on `INSERT`:**
    * Before executing the `submissions` `INSERT`, `buildInitialStatusData` inspects `form.status_config.fields`:
      * For any field with `initFromResponseKey` set, copies the validated submitted value from `response[initFromResponseKey]` into `initialStatusData[field.key]` (e.g., `actual_check_in`, `actual_check_out`).
@@ -210,7 +211,12 @@ export interface LodgeConfig {
 2. **Public UI (`StatusInquiryClient.tsx`):**
    * When `records.length <= 1` (standard retreat forms), preserves the existing single-card layout.
    * When `records.length > 1` (lodge form, up to 3 stays):
-     * Renders stacked stay cards ordered newest-first, with the latest stay visually emphasized and earlier stays in a clean compact layout showing submission date (`created_at`, date only), confirmed stay dates (`type: 'date'` status fields), status badge (`type: 'select'`), and bilingual Markdown instructions (supporting `{{TOKEN}}` interpolation).
+     * Renders stacked stay cards ordered newest-first, with the latest stay visually emphasized and earlier stays in a clean compact layout showing submission date (`created_at`, formatted in `events.timezone` as date only), confirmed stay dates (`type: 'date'` status fields), status badge (`type: 'select'`), and bilingual Markdown instructions (supporting `{{TOKEN}}` interpolation).
+
+### 4.4 Supporting Hardening & Modular Refactors
+* **Standalone Audio Mini-Player Suppression:** `GlobalAudioBar.tsx` (wrapped in `<Suspense>` with `data-global-audio-bar="true"`), `StandaloneNotifier.tsx`, and `PublicShell.tsx` hide both the persistent audio bar and its bottom clearance padding on standalone pages (`isStandalone` or `?standalone=true`).
+* **Modular Admin Form Builder & Submissions Clients:** Refactored `BuilderClient.tsx` into `FormSettingsInspector`, `SuccessConfigInspector`, `FieldInspector`, and `FormBuilderCanvas` (supporting `embeddedFormId` and `hideFollowUpToggle`), and refactored `SubmissionsClient.tsx` into `components/admin/forms/submissions/` (`submission-table-utils.ts`, `SubmissionStatusCell.tsx`, `SubmissionToolbarExtras.tsx`, `SubmissionsTable.tsx`).
+* **Uniform `yyyy-mm-dd` CSV Dates:** Added `formatCsvDate()` in `submission-table-utils.ts` (pinned to the linked event's timezone) so `created_at`, `status_data` date fields, and schema `date` answers always export as `yyyy-mm-dd` across both General Forms and Lodge CSV exports.
 
 ---
 
@@ -269,62 +275,43 @@ Two dedicated roles isolate Lodge operations from general event/form staff:
 
 ## 7. Admin Workspace UI (`/admin/lodge`)
 
-Built with Daoji's Indigo admin design system primitives (`<AdminPageHeader/>`, `<AdminTableToolbar/>`, `<AdminTableCard/>`, `<AdminColumnHeaderFilter/>`, `useAdminTableFilters`, `<StatusBadgeSelect/>`, `<ShareQrModal/>`, `<StatusConfigModal/>`).
+Built with Daoji's Indigo admin design system primitives (`<AdminPageHeader/>`, `<AdminTableToolbar/>`, `<AdminTableCard/>`, `<AdminColumnHeaderFilter/>`, `useAdminTableFilters`, `<SubmissionStatusCell/>`, `<ShareQrModal/>`, `<StatusConfigModal/>`).
 
 ### 7.1 Shared Guest Profile Hydration (`lib/lodge.ts`)
-* Given all non-test submissions for the designated lodge form, extract a `Map<applicant_token, GuestAnchorProfile>` from rows where `applicant_name IS NOT NULL AND is_archived = false`:
+* Partitioned strictly by environment (`real` vs `test`) so test records never pollute real guests.
+* Extracts a `Map<applicant_token, GuestAnchorProfile>` from active anchor rows (`applicant_name IS NOT NULL AND is_archived = false`):
   * `displayName`: raw answer from the form's `is_identity_name` field
   * `mobile`: raw answer from the form's `is_identity_phone` field
   * `sex`: `'male' | 'female' | 'unknown'` mapped via `lodge_config.sexResponseKey` / `maleOptionValue` / `femaleOptionValue`
   * `anchorSubmissionId`: UUID of the anchor row
   * `hasDuplicateAnchors`: boolean flag if `> 1` active anchor rows share the same canonical `(applicant_name, applicant_phone_suffix)` or `applicant_token`
-* Project `GuestAnchorProfile` onto every stay row in memory (zero extra DB round-trips).
+* Projects `GuestAnchorProfile` onto every stay row in memory (zero extra DB round-trips).
 
 ### 7.2 Navigation & Top-Level Tabs
 **Lodge** (`<BedDouble/>`) appears in `<AdminSidebar/>` when `lodge:read` is granted. Inside `/admin/lodge`:
 
-1. **Tab 1: Latest Submissions (Triage Queue)**
-   * Chronological feed (`created_at DESC`) with toggle for Archived (`<Trash2/>`) and Test submissions.
-   * Uses `<AdminTableToolbar/>` (search by name, token, phone) + `<AdminColumnHeaderFilter/>` (Status, Sex, Guest Type).
-   * Columns:
-     * Submitted At
-     * Guest (Display Name + `applicant_token` + `New` / `Returning` pill)
-     * Sex (`M` / `F` / `Unknown` badge)
-     * Stay Dates (`actual_check_in` -> `actual_check_out` + night count; shows subtle indicator if adjusted from requested dates)
-     * Status (inline `<StatusBadgeSelect/>`, editable with `lodge:process`)
-     * Actions (Inspect Drawer, Archive `<Trash2/>` gated by `lodge:archive`)
-   * **Anchor Row Archive Warning:** If a `lodge_admin` clicks Archive on an active anchor row that still has active returning stays under the same `applicant_token`, display a confirmation warning noting that returning stays will lose hydrated guest details—allowing the admin to proceed anyway.
-   * **Stay Detail Slide-Over Drawer:**
+1. **Tab 1: Latest Submissions (`LodgeLatestTab.tsx`)**
+   * Chronological feed (`created_at DESC`) with toggles for Archived (`<Trash2/>`) and Test (`<Beaker/>`) submissions.
+   * Uses `<AdminTableToolbar/>` (search by name, token, phone, date) + `<AdminColumnHeaderFilter/>` (Status, Sex, Guest Type).
+   * Inline `<SubmissionStatusCell/>` (editable with `lodge:process`), requested-vs-actual date diff indicators, and warning-only confirmation when archiving an active anchor row with active returning stays.
+   * **Stay Detail Slide-Over Drawer (`LodgeStayDrawer.tsx`):**
      * Editable operational fields from `status_config` (`approval` select, `actual_check_in` / `actual_check_out` date inputs with muted strikethrough original requested date whenever modified).
-     * Collapsible Guest Anchor Info card (Name, Mobile, Sex, Emergency Contact, Dietary/Health notes from the anchor submission) + this stay's submitted `response` answers (including any returning-guest *"personal info updates"* note).
+     * Collapsible Guest Anchor Info card + this stay's immutable submitted `response` answers.
      * Per-stay **Change History** timeline read from `audit_logs`.
 
-2. **Tab 2: Per Day (Master–Detail Occupancy Calendar)**
+2. **Tab 2: Per Day (`LodgePerDayTab.tsx`)**
    * **Interval Math (Exact):**
      * **Arrivals (`D`):** `actual_check_in === D`
      * **Staying (`D`):** `actual_check_in <= D && actual_check_out > D` *(includes arrivals, excludes departures)*
      * **Departures (`D`):** `actual_check_out === D`
-     * Primary counts include statuses in `lodge_config.countedStatuses` (e.g., `approved`, `checked_in`); statuses in `lodge_config.pendingStatuses` display as muted `(+N)` demand indicators; canceled/rejected/archived rows are excluded from counts.
-   * **Two-Pane Split Layout** (stacked/drawer on narrow viewports):
-     * **Left Pane — Scrollable Daily Agenda:** Defaults to `Today` (pinned to event timezone) through `+30 days` with quick Month Jump / Date Range picker and `"Jump to Today"` button. Each day row displays:
-       * Date & weekday (`Mon, Dec 14`)
-       * **Male & Female Overnight Pills:** e.g., `M: 5 (+1)` / `F: 7 (+2)`, highlighted in amber/red if exceeding optional `maleCapacity` / `femaleCapacity`.
-       * **3 Movement Summary Pills:** `↗ 2 in` · `☾ 12 stay` · `↘ 1 out`. Clicking a row selects the day; clicking a specific pill opens that day pre-filtered to that tab.
-     * **Right Pane — Selected Day Inspector:**
-       * Header with selected date + filter tabs: `All` | `Arrivals (N)` | `Staying (N)` | `Departures (N)`.
-       * Two clean grouped sections: **Male Space** and **Female Space** (plus an **Unassigned** alert group only if any stay lacks a resolvable sex).
-       * Each guest row shows Display Name, `applicant_token`, stay span (`Dec 10–14`), role badge (`IN` / `STAY` / `OUT`), inline `<StatusBadgeSelect/>` (live-updates counts immediately), and click-to-open Stay Detail Drawer.
+     * Primary counts include statuses in `lodge_config.countedStatuses`; statuses in `lodge_config.pendingStatuses` display as muted `(+N)` demand indicators; canceled/rejected/archived rows are excluded.
+   * **Two-Pane Split Layout:** Scrollable daily agenda (`14d` / `30d` / `60d`, `"Jump to Today"` pinned to `events.timezone`, Male/Female overnight pills with optional soft capacity highlights, and 3 clickable movement pills) paired with the Selected Day Inspector grouped into **Male Space**, **Female Space**, and **Unassigned** (if any).
 
-3. **Tab 3: Per Guest (Guest Directory & Stay History)**
-   * Grouped by `applicant_token` (1 row per unique guest), searchable by Name, Phone, or Application Code.
-   * Columns: Display Name (+ Duplicate Profile warning pill if another active anchor shares the same canonical name or phone suffix), `applicant_token`, Mobile, Sex, Total Stays, Next / Latest Stay Dates & Status.
-   * Clicking a row expands (or opens a drawer showing):
-     * Original anchor submission's Personal Info (read-only for Phase 1).
-     * Chronological list of all stay submissions for that `applicant_token` with requested vs. actual dates, inline status selector, and click-through to each stay's detail drawer.
+3. **Tab 3: Per Guest (`LodgePerGuestTab.tsx`)**
+   * Grouped by `applicant_token` (1 row per unique guest), searchable by Name, Phone, or Application Code, with duplicate-anchor warning badges and expandable read-only anchor profile + chronological stay history.
 
-4. **Tab 4: Settings & Form** *(visible only with `lodge:manage`)*
-   * Reuses the existing Form Builder (with schema lock when `open`/`closed`), `<StatusConfigModal/>` (upgraded with field `type`, `initFromResponseKey`, and `historyLimit`), `<ShareQrModal/>` (public form link + public status inquiry link), and a dedicated **Lodge Configuration Card** to map `lodge_config` keys and optional Male/Female soft capacities.
-   * Includes a one-time bootstrap flow if no `module_scope = 'lodge'` form exists yet (allowing a `lodge:manage` admin to initialize/bind the designated lodge form to its umbrella event).
+4. **Tab 4: Settings & Form (`LodgeSettingsTab.tsx`)** *(visible only with `lodge:manage`)*
+   * Form lifecycle control (`draft` / `open` / `closed`), `<StatusConfigModal/>`, `/zh` ↔ `/en` public links & `<ShareQrModal/>` PNG downloads for both the application form and status inquiry portal, `lodge_config` mapper & optional Male/Female soft capacities, embedded `<BuilderClient/>` (with `hideFollowUpToggle` and schema lock when `open`/`closed`), and one-time bootstrap flow (designate existing form or create new Lodge form).
 
 ---
 
@@ -336,20 +323,20 @@ Built with Daoji's Indigo admin design system primitives (`<AdminPageHeader/>`, 
 * [x] Implement `assertFormPermission` isolation guard (`lib/auth-guards.ts`), exclude `module_scope = 'lodge'` from `/admin/forms`, `/admin/forms/builder`, `/admin/forms/[form_id]/submissions`, and `FormPickerModal.tsx`, and remove retroactive anchor backfill from `saveFormSchema`.
 * [x] Implement `logSubmissionStatusAudit` in `lib/audit.ts` and wire it into `status_data` and `is_archived` mutations; add `Lodge` entry to `<AdminSidebar/>` (`layout.tsx`).
 
-### Phase 2: Form Engine, Two-Tier Date Rules & Multi-Stay Status Inquiry *(In Progress)*
+### Phase 2: Form Engine, Two-Tier Date Rules & Multi-Stay Status Inquiry *(Completed)*
 * [x] Upgrade `lib/status-inquiry.ts` (`StatusFieldType`, `initFromResponseKey`, `historyLimit`, `buildInitialStatusData`), `submitPublicForm` (returning-guest inline token reuse keeping anchor columns `NULL` + atomic `status_data` init), and `inquireApplicantStatus` (multi-stay Zero-PII lookup).
-* [ ] Implement Two-Tier Date Rules in `lib/form-engine-utils.ts`: Type 1 `dateAvailability` (`isDateAvailable`, `getTodayIsoInTimeZone`) and Type 2 `dateValidation` (`evaluateDateValidation` — Option B structured clauses).
-* [ ] Build custom zero-dependency bilingual `<DatePickerInput/>` (`components/public/form/DatePickerInput.tsx`) blocking unavailable/excluded dates, wire Type 2 live validation & disabled Submit button in `<FormFieldCard/>` and `FormEngine.tsx`, and enforce both Type 1 and Type 2 server-side in `submitPublicForm`.
-* [ ] Build split Two-Tier `DateRulesInspector.tsx` (Picker Availability panel + Parameter Validation Rules panel) inside Form Builder (`BuilderClient.tsx` & `QuestionCanvasItem.tsx`).
-* [ ] Upgrade `<StatusConfigModal/>` UI (`type`, `initFromResponseKey`, `historyLimit`) and `StatusInquiryClient.tsx` (multi-stay stacked card view) + bilingual keys in `messages/en.json` & `messages/zh.json`.
-* [ ] Verify `<TokenRecoveryModal/>` self-form challenge recovery and two-tier date rules end-to-end.
+* [x] Implement Two-Tier Date Rules in `lib/form-engine-utils.ts`: Type 1 `dateAvailability` (`isDateAvailable`, `getTodayIsoInTimeZone`) and Type 2 `dateValidation` (`evaluateDateValidation` — Option B structured clauses).
+* [x] Build custom zero-dependency bilingual `<DatePickerInput/>` (`components/public/form/DatePickerInput.tsx`) blocking unavailable/excluded dates, wire Type 2 live validation & disabled Submit button in `<FormFieldCard/>` and `FormEngine.tsx` (with inline token auto-verification), and enforce both Type 1 and Type 2 server-side in `submitPublicForm`.
+* [x] Build split Two-Tier `DateRulesInspector.tsx` (Picker Availability panel + Parameter Validation Rules panel) inside refactored Form Builder (`BuilderClient.tsx`, `FieldInspector.tsx`, `FormSettingsInspector.tsx`, `SuccessConfigInspector.tsx`, `FormBuilderCanvas.tsx`, `QuestionCanvasItem.tsx`).
+* [x] Upgrade `<StatusConfigModal/>` UI (`type`, `initFromResponseKey`, `historyLimit`), `StatusInquiryClient.tsx` (multi-stay stacked card view), `messages/en.json` & `messages/zh.json`, and refactored `SubmissionsClient.tsx` (`components/admin/forms/submissions/` with `SubmissionStatusCell` & `yyyy-mm-dd` CSV export).
+* [x] Verify `<TokenRecoveryModal/>` self-form challenge recovery, standalone mini-player suppression, and two-tier date rules end-to-end.
 
-### Phase 3: `/admin/lodge` Workspace
-* [ ] Build `lib/lodge.ts` (anchor profile hydration, duplicate anchor detection, and daily `Arrivals` / `Staying` / `Departures` occupancy aggregator) + Server Actions in `app/admin/(dashboard)/lodge/actions.ts`.
-* [ ] Build `/admin/lodge` shell and **Latest Submissions** tab + **Stay Detail Drawer** (editable `status_data` dates with requested-date diff cue, warning-only anchor archive confirmation, and per-stay audit timeline).
-* [ ] Build **Per Day** Master–Detail Occupancy Calendar tab (3 clickable movement/stay counts, Male/Female groups, live inline status updates).
-* [ ] Build **Per Guest** directory & stay timeline tab.
-* [ ] Build **Settings & Form** tab (gated by `lodge:manage`) embedding Form Builder, `<StatusConfigModal/>`, `lodge_config` mapper, `<ShareQrModal/>`, and one-time bootstrap flow.
+### Phase 3: `/admin/lodge` Workspace *(Completed)*
+* [x] Build `lib/lodge.ts` (anchor profile hydration, duplicate anchor detection, guest directory aggregation, and daily `Arrivals` / `Staying` / `Departures` occupancy aggregator) + Server Actions in `app/admin/(dashboard)/lodge/actions.ts`.
+* [x] Build `/admin/lodge` shell (`page.tsx`, `LodgeWorkspaceClient.tsx`) and **Latest Submissions** tab (`LodgeLatestTab.tsx`) + **Stay Detail Drawer** (`LodgeStayDrawer.tsx`: editable `status_data` dates with requested-date diff cue, warning-only anchor archive confirmation, and per-stay audit timeline).
+* [x] Build **Per Day** Master–Detail Occupancy Calendar tab (`LodgePerDayTab.tsx`: 3 clickable movement/stay counts, Male/Female groups, soft capacity indicators, live inline status updates).
+* [x] Build **Per Guest** directory & stay timeline tab (`LodgePerGuestTab.tsx`).
+* [x] Build **Settings & Form** tab (`LodgeSettingsTab.tsx`, gated by `lodge:manage`) embedding Form Builder (hardened `forms/builder/actions.ts`), `<StatusConfigModal/>`, `lodge_config` mapper, `<ShareQrModal/>` (`/zh` & `/en`), and one-time bootstrap flow (bind existing or create new).
 
 ---
 
@@ -369,6 +356,7 @@ Built with Daoji's Indigo admin design system primitives (`<AdminPageHeader/>`, 
 
 ---
 
-## 10. Documentation Sync (On Completion)
-* Move `28-lodge-management-module.md` to Completed in `map.md` upon release.
-* Finalize `CONTEXT.md` with `/admin/lodge` workspace routes and `lib/lodge.ts` primitives after Phase 3 ships.
+## 10. Documentation Sync & Deferred Follow-Ups
+* `28-lodge-management-module.md` moved to **Completed** in `map.md`.
+* `CONTEXT.md` updated with `/admin/lodge` workspace routes, `lib/lodge.ts`, refactored `BuilderClient` / `SubmissionsClient` primitives, standalone audio bar suppression, and `yyyy-mm-dd` CSV date formatting.
+* Deferred minor UI follow-ups tracked in `map.md` Backlog: label standardization across `/admin/lodge` (uniform English keys vs. single-language human labels) and a guarded **Decouple Designated Form** button in `LodgeSettingsTab.tsx`.

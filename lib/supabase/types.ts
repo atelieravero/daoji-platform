@@ -48,6 +48,7 @@ export type Database = {
           sort_order: number
           start_seconds: number | null
         }
+        ComputedFields: never
         Insert: {
           article_id: string
           created_at?: string
@@ -97,6 +98,7 @@ export type Database = {
           s3_key: string
           width: number | null
         }
+        ComputedFields: never
         Insert: {
           alt_text_en?: string | null
           alt_text_zh?: string | null
@@ -143,6 +145,7 @@ export type Database = {
           record_label: string | null
           table_name: string
         }
+        ComputedFields: never
         Insert: {
           actor_email?: string
           actor_id?: string | null
@@ -180,6 +183,7 @@ export type Database = {
           resource_id: string | null
           sort_order: number
         }
+        ComputedFields: never
         Insert: {
           article_id?: string | null
           collection_id: string
@@ -238,6 +242,7 @@ export type Database = {
           title_zh: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           collection_type: string
           cover_asset_id?: string | null
@@ -311,6 +316,7 @@ export type Database = {
           type: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           body_en?: string | null
           body_zh?: string
@@ -377,6 +383,7 @@ export type Database = {
           event_id: string
           sort_order: number
         }
+        ComputedFields: never
         Insert: {
           article_id: string
           created_at?: string
@@ -447,6 +454,7 @@ export type Database = {
           venue_override_en: string | null
           venue_override_zh: string | null
         }
+        ComputedFields: never
         Insert: {
           banner_asset_id?: string | null
           banner_original_asset_id?: string | null
@@ -571,26 +579,27 @@ export type Database = {
           event_id: string | null
           id: string
           is_followup: boolean
-          lodge_config: Json
+          lodge_config: NonNullable<Json>
           module_scope: string
-          schema: Json
+          schema: NonNullable<Json>
           slug: string | null
           status: string
-          status_config: Json
+          status_config: NonNullable<Json>
           title: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           event_id?: string | null
           id?: string
           is_followup?: boolean
-          lodge_config?: Json
+          lodge_config?: NonNullable<Json>
           module_scope?: string
-          schema?: Json
+          schema?: NonNullable<Json>
           slug?: string | null
           status?: string
-          status_config?: Json
+          status_config?: NonNullable<Json>
           title: string
           updated_at?: string | null
         }
@@ -599,12 +608,12 @@ export type Database = {
           event_id?: string | null
           id?: string
           is_followup?: boolean
-          lodge_config?: Json
+          lodge_config?: NonNullable<Json>
           module_scope?: string
-          schema?: Json
+          schema?: NonNullable<Json>
           slug?: string | null
           status?: string
-          status_config?: Json
+          status_config?: NonNullable<Json>
           title?: string
           updated_at?: string | null
         }
@@ -628,6 +637,7 @@ export type Database = {
           name_zh: string | null
           url: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description_en?: string | null
@@ -661,7 +671,7 @@ export type Database = {
           external_url: string | null
           id: string
           is_featured: boolean
-          media_meta: Json
+          media_meta: NonNullable<Json>
           recorded_at: string | null
           short_id: string
           slug: string | null
@@ -673,6 +683,7 @@ export type Database = {
           title_zh: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           author_speaker_en?: string | null
           author_speaker_zh?: string | null
@@ -685,7 +696,7 @@ export type Database = {
           external_url?: string | null
           id?: string
           is_featured?: boolean
-          media_meta?: Json
+          media_meta?: NonNullable<Json>
           recorded_at?: string | null
           short_id?: string
           slug?: string | null
@@ -709,7 +720,7 @@ export type Database = {
           external_url?: string | null
           id?: string
           is_featured?: boolean
-          media_meta?: Json
+          media_meta?: NonNullable<Json>
           recorded_at?: string | null
           short_id?: string
           slug?: string | null
@@ -760,9 +771,10 @@ export type Database = {
           is_processed: boolean | null
           is_test: boolean | null
           locale: string | null
-          response: Json
-          status_data: Json
+          response: NonNullable<Json>
+          status_data: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           applicant_name?: string | null
           applicant_phone_suffix?: string | null
@@ -777,8 +789,8 @@ export type Database = {
           is_processed?: boolean | null
           is_test?: boolean | null
           locale?: string | null
-          response?: Json
-          status_data?: Json
+          response?: NonNullable<Json>
+          status_data?: NonNullable<Json>
         }
         Update: {
           applicant_name?: string | null
@@ -794,8 +806,8 @@ export type Database = {
           is_processed?: boolean | null
           is_test?: boolean | null
           locale?: string | null
-          response?: Json
-          status_data?: Json
+          response?: NonNullable<Json>
+          status_data?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -814,6 +826,7 @@ export type Database = {
           taggable_id: string
           taggable_type: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           tag_id: string
@@ -847,6 +860,7 @@ export type Database = {
           short_id: string
           slug: string | null
         }
+        ComputedFields: never
         Insert: {
           color?: string
           created_at?: string
@@ -879,6 +893,7 @@ export type Database = {
           status: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           display_name: string
@@ -913,6 +928,7 @@ export type Database = {
           transport_guide_en: string | null
           transport_guide_zh: string | null
         }
+        ComputedFields: never
         Insert: {
           address_en?: string | null
           address_zh?: string | null
